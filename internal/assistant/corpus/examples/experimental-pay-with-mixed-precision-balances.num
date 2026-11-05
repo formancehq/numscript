@@ -1,0 +1,11 @@
+#![feature("experimental-asset-scaling")]
+vars {
+  monetary $amount
+  account $user
+  account $merchant
+}
+
+send $amount (
+  source = $user with scaling through @platform:swap
+  destination = $merchant
+)

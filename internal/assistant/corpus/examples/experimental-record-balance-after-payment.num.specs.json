@@ -1,0 +1,22 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": {
+    "amount": "USD/2 3000",
+    "customer": "users:42:wallet",
+    "merchant": "merchants:7:payable"
+  },
+  "testCases": [
+    {
+      "it": "stores the balance after the payment",
+      "balances": [
+        { "account": "users:42:wallet", "asset": "USD/2", "amount": 10000 }
+      ],
+      "expect.postings": [
+        { "source": "users:42:wallet", "destination": "merchants:7:payable", "amount": 3000, "asset": "USD/2" }
+      ],
+      "expect.txMetadata": [
+        { "key": "balance_after", "value": "USD/2 7000" }
+      ]
+    }
+  ]
+}

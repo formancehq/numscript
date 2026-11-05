@@ -1,0 +1,15 @@
+vars {
+  monetary $amount
+  monetary $fee
+  account $wallet
+}
+
+send $amount + $fee (
+  source = $wallet
+  destination = {
+    max $fee to @platform:fees:payouts
+    remaining to @banks:main
+  }
+)
+
+set_tx_meta("type", "payout")

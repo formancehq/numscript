@@ -1,0 +1,27 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": { "amount": "EUR/2 10000", "fee": "EUR/2 150", "wallet": "users:77:wallet" },
+  "testCases": [
+    {
+      "it": "takes the amount plus the fee from the wallet",
+      "balances": [{ "account": "users:77:wallet", "asset": "EUR/2", "amount": 20000 }],
+      "expect.movements": [
+        { "source": "users:77:wallet", "destination": "payouts:pending", "amount": 10000, "asset": "EUR/2" },
+        { "source": "users:77:wallet", "destination": "platform:fees", "amount": 150, "asset": "EUR/2" }
+      ]
+    },
+    {
+      "it": "works when the wallet holds exactly amount + fee",
+      "balances": [{ "account": "users:77:wallet", "asset": "EUR/2", "amount": 10150 }],
+      "expect.movements": [
+        { "source": "users:77:wallet", "destination": "payouts:pending", "amount": 10000, "asset": "EUR/2" },
+        { "source": "users:77:wallet", "destination": "platform:fees", "amount": 150, "asset": "EUR/2" }
+      ]
+    },
+    {
+      "it": "fails when the wallet covers the amount but not the fee",
+      "balances": [{ "account": "users:77:wallet", "asset": "EUR/2", "amount": 10000 }],
+      "expect.error.missingFunds": true
+    }
+  ]
+}

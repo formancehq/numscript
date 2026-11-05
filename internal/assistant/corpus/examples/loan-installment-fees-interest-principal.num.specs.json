@@ -1,0 +1,36 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": {
+    "payment": "USD/2 10000",
+    "fees_due": "USD/2 500",
+    "interest_due": "USD/2 1200",
+    "borrower": "users:42:wallet",
+    "loan_principal": "loans:3001:principal"
+  },
+  "balances": [
+    { "account": "users:42:wallet", "asset": "USD/2", "amount": 20000 }
+  ],
+  "testCases": [
+    {
+      "it": "covers fees and interest, the rest reduces the principal",
+      "expect.postings": [
+        { "source": "users:42:wallet", "destination": "lending:fee_income", "amount": 500, "asset": "USD/2" },
+        { "source": "users:42:wallet", "destination": "lending:interest_income", "amount": 1200, "asset": "USD/2" },
+        { "source": "users:42:wallet", "destination": "loans:3001:principal", "amount": 8300, "asset": "USD/2" }
+      ]
+    },
+    {
+      "it": "a partial payment covers fees, then part of the interest",
+      "variables": { "payment": "USD/2 1000" },
+      "expect.postings": [
+        { "source": "users:42:wallet", "destination": "lending:fee_income", "amount": 500, "asset": "USD/2" },
+        { "source": "users:42:wallet", "destination": "lending:interest_income", "amount": 500, "asset": "USD/2" }
+      ]
+    },
+    {
+      "it": "fails when the wallet can't cover the payment",
+      "variables": { "payment": "USD/2 25000" },
+      "expect.error.missingFunds": true
+    }
+  ]
+}

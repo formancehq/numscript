@@ -1,0 +1,20 @@
+#![feature("experimental-get-asset-function", "experimental-get-amount-function")]
+vars {
+  monetary $amount
+  account $customer
+  account $merchant
+  asset $currency = get_asset($amount)
+  number $cents = get_amount($amount)
+}
+
+send $amount (
+  source = $customer
+  destination = $merchant
+)
+
+send [$currency 50] (
+  source = $customer
+  destination = @platform:fees
+)
+
+set_tx_meta("amount_cents", $cents)

@@ -1,0 +1,14 @@
+#![feature("experimental-asset-colors")]
+vars {
+  monetary $amount
+  account $user
+  account $merchant
+}
+
+send $amount (
+  source = {
+    $user \ "PROMO"
+    $user
+  }
+  destination = $merchant
+)

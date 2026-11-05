@@ -1,0 +1,23 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": {
+    "wallet": "users:42:wallet",
+    "kyc_level": "tier_2",
+    "daily_limit": "EUR/2 500000",
+    "review_id": "kyc_rev_771"
+  },
+  "testCases": [
+    {
+      "it": "stores the KYC level and limit without moving money",
+      "expect.postings": [],
+      "expect.metadata": [
+        { "account": "users:42:wallet", "key": "daily_limit", "value": "EUR/2 500000" },
+        { "account": "users:42:wallet", "key": "kyc_level", "value": "tier_2" }
+      ],
+      "expect.txMetadata": [
+        { "key": "review_id", "value": "kyc_rev_771" },
+        { "key": "type", "value": "kyc_upgrade" }
+      ]
+    }
+  ]
+}

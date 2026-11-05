@@ -1,0 +1,24 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": {
+    "wallet": "users:42:wallet"
+  },
+  "testCases": [
+    {
+      "it": "withdraws everything above 10.00",
+      "balances": [
+        { "account": "users:42:wallet", "asset": "EUR/2", "amount": 4550 }
+      ],
+      "expect.postings": [
+        { "source": "users:42:wallet", "destination": "payouts:pending", "amount": 3550, "asset": "EUR/2" }
+      ]
+    },
+    {
+      "it": "withdraws nothing when the wallet is under the minimum",
+      "balances": [
+        { "account": "users:42:wallet", "asset": "EUR/2", "amount": 800 }
+      ],
+      "expect.postings": []
+    }
+  ]
+}

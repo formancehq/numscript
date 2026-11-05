@@ -1,0 +1,16 @@
+vars {
+  monetary $payment
+  monetary $fees_due
+  monetary $interest_due
+  account $borrower
+  account $loan_principal
+}
+
+send $payment (
+  source = $borrower
+  destination = {
+    max $fees_due to @lending:fee_income
+    max $interest_due to @lending:interest_income
+    remaining to $loan_principal
+  }
+)

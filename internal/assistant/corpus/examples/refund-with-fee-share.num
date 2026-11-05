@@ -1,0 +1,17 @@
+vars {
+  monetary $amount
+  account $merchant
+  account $customer
+  string $payment_id
+}
+
+send $amount (
+  source = {
+    2.5% from @platform:fees
+    remaining from $merchant
+  }
+  destination = $customer
+)
+
+set_tx_meta("type", "refund")
+set_tx_meta("payment_id", $payment_id)

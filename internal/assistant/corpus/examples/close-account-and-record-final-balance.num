@@ -1,0 +1,12 @@
+vars {
+  account $wallet
+  monetary $final_balance = balance($wallet, USD/2)
+}
+
+send $final_balance (
+  source = $wallet
+  destination = @payouts:pending
+)
+
+set_account_meta($wallet, "status", "closed")
+set_account_meta($wallet, "final_balance", $final_balance)

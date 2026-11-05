@@ -1,0 +1,44 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": {
+    "payment": "EUR/2 50000",
+    "interest_due": "EUR/2 4200",
+    "wallet": "users:42:wallet",
+    "loan": "loans:3001",
+    "loan_id": "3001"
+  },
+  "testCases": [
+    {
+      "it": "pays the interest and reduces the principal with the rest",
+      "balances": [
+        { "account": "users:42:wallet", "asset": "EUR/2", "amount": 60000 },
+        { "account": "loans:3001", "asset": "EUR/2", "amount": -500000 }
+      ],
+      "expect.postings": [
+        { "source": "users:42:wallet", "destination": "platform:revenue:interest", "amount": 4200, "asset": "EUR/2" },
+        { "source": "users:42:wallet", "destination": "loans:3001", "amount": 45800, "asset": "EUR/2" }
+      ],
+      "expect.endBalances.include": [
+        { "account": "loans:3001", "asset": "EUR/2", "amount": -454200 }
+      ]
+    },
+    {
+      "it": "puts everything on interest when the payment is smaller",
+      "variables": { "payment": "EUR/2 3000" },
+      "balances": [
+        { "account": "users:42:wallet", "asset": "EUR/2", "amount": 60000 },
+        { "account": "loans:3001", "asset": "EUR/2", "amount": -500000 }
+      ],
+      "expect.postings": [
+        { "source": "users:42:wallet", "destination": "platform:revenue:interest", "amount": 3000, "asset": "EUR/2" }
+      ]
+    },
+    {
+      "it": "fails when the wallet can't cover the payment",
+      "balances": [
+        { "account": "users:42:wallet", "asset": "EUR/2", "amount": 10000 }
+      ],
+      "expect.error.missingFunds": true
+    }
+  ]
+}

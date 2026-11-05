@@ -1,0 +1,24 @@
+vars {
+  account $customer
+  account $seller_1
+  monetary $items_1
+  account $seller_2
+  monetary $items_2
+  string $order_id
+}
+
+send $items_1 + $items_2 (
+  source = $customer
+  destination = {
+    max $items_1 to {
+      10% to @platform:commissions
+      remaining to $seller_1
+    }
+    remaining to {
+      10% to @platform:commissions
+      remaining to $seller_2
+    }
+  }
+)
+
+set_tx_meta("order_id", $order_id)

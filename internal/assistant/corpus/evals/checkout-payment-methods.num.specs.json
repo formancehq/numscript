@@ -1,0 +1,34 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": { "amount": "USD/2 10000", "giftcard": "customers:3:giftcard", "wallet": "customers:3:wallet", "merchant": "merchants:88" },
+  "testCases": [
+    {
+      "it": "uses gift card, then wallet, then card",
+      "balances": [
+        { "account": "customers:3:giftcard", "asset": "USD/2", "amount": 3000 },
+        { "account": "customers:3:wallet", "asset": "USD/2", "amount": 5000 }
+      ],
+      "expect.movements": [
+        { "source": "customers:3:giftcard", "destination": "merchants:88", "amount": 3000, "asset": "USD/2" },
+        { "source": "customers:3:wallet", "destination": "merchants:88", "amount": 5000, "asset": "USD/2" },
+        { "source": "psp:stripe", "destination": "merchants:88", "amount": 2000, "asset": "USD/2" }
+      ]
+    },
+    {
+      "it": "only uses the gift card when it covers everything",
+      "balances": [
+        { "account": "customers:3:giftcard", "asset": "USD/2", "amount": 12000 },
+        { "account": "customers:3:wallet", "asset": "USD/2", "amount": 5000 }
+      ],
+      "expect.movements": [
+        { "source": "customers:3:giftcard", "destination": "merchants:88", "amount": 10000, "asset": "USD/2" }
+      ]
+    },
+    {
+      "it": "charges the card for everything when both balances are empty",
+      "expect.movements": [
+        { "source": "psp:stripe", "destination": "merchants:88", "amount": 10000, "asset": "USD/2" }
+      ]
+    }
+  ]
+}

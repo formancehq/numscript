@@ -1,0 +1,10 @@
+vars {
+  account $wallet
+}
+
+save [EUR/2 1000] from $wallet
+
+send [EUR/2 *] (
+  source = $wallet
+  destination = @payouts:pending
+)

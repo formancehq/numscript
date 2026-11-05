@@ -1,0 +1,15 @@
+#![feature("experimental-oneof")]
+vars {
+  monetary $amount
+  account $gift_card
+  account $wallet
+  account $merchant
+}
+
+send $amount (
+  source = oneof {
+    $gift_card
+    $wallet
+  }
+  destination = $merchant
+)

@@ -1,0 +1,45 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": {
+    "price": "USD/2 2000",
+    "promo": "users:42:promo",
+    "wallet": "users:42:wallet",
+    "credit_line": "users:42:credit",
+    "credit_limit": "USD/2 5000",
+    "plan": "pro_monthly"
+  },
+  "testCases": [
+    {
+      "it": "takes from the wallet only when there's no promo credit",
+      "balances": [
+        { "account": "users:42:wallet", "asset": "USD/2", "amount": 10000 }
+      ],
+      "expect.postings": [
+        { "source": "users:42:wallet", "destination": "platform:revenue:subscriptions", "amount": 2000, "asset": "USD/2" }
+      ]
+    },
+    {
+      "it": "uses promo, then wallet, then the credit line",
+      "balances": [
+        { "account": "users:42:promo", "asset": "USD/2", "amount": 500 },
+        { "account": "users:42:wallet", "asset": "USD/2", "amount": 1000 }
+      ],
+      "expect.postings": [
+        { "source": "users:42:promo", "destination": "platform:revenue:subscriptions", "amount": 500, "asset": "USD/2" },
+        { "source": "users:42:wallet", "destination": "platform:revenue:subscriptions", "amount": 1000, "asset": "USD/2" },
+        { "source": "users:42:credit", "destination": "platform:revenue:subscriptions", "amount": 500, "asset": "USD/2" }
+      ],
+      "expect.endBalances.include": [
+        { "account": "users:42:credit", "asset": "USD/2", "amount": -500 }
+      ]
+    },
+    {
+      "it": "fails when the credit line is already near its limit",
+      "balances": [
+        { "account": "users:42:wallet", "asset": "USD/2", "amount": 1000 },
+        { "account": "users:42:credit", "asset": "USD/2", "amount": -4500 }
+      ],
+      "expect.error.missingFunds": true
+    }
+  ]
+}

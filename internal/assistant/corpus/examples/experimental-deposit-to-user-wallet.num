@@ -1,0 +1,10 @@
+#![feature("experimental-account-interpolation")]
+vars {
+  monetary $amount
+  string $user_id
+}
+
+send $amount (
+  source = @psp:stripe allowing unbounded overdraft
+  destination = @users:$user_id:wallet
+)

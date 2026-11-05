@@ -1,0 +1,19 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "testCases": [
+    {
+      "it": "credits the wallet built from the id",
+      "variables": { "amount": "USD/2 2000", "user_id": "1234" },
+      "expect.postings": [
+        { "source": "banks:main", "destination": "users:1234:wallet", "amount": 2000, "asset": "USD/2" }
+      ]
+    },
+    {
+      "it": "works with non-numeric ids",
+      "variables": { "amount": "USD/2 500", "user_id": "u_9f3a" },
+      "expect.postings": [
+        { "source": "banks:main", "destination": "users:u_9f3a:wallet", "amount": 500, "asset": "USD/2" }
+      ]
+    }
+  ]
+}

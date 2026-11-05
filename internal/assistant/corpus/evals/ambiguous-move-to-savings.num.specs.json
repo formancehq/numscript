@@ -1,0 +1,17 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": { "user": "users:300:main", "savings": "users:300:savings" },
+  "testCases": [
+    {
+      "it": "moves the whole balance",
+      "balances": [{ "account": "users:300:main", "asset": "USD/2", "amount": 45678 }],
+      "expect.postings": [
+        { "source": "users:300:main", "destination": "users:300:savings", "amount": 45678, "asset": "USD/2" }
+      ]
+    },
+    {
+      "it": "does nothing on an empty balance",
+      "expect.postings": []
+    }
+  ]
+}

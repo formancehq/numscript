@@ -1,0 +1,10 @@
+vars {
+  account $earnings
+}
+
+send [EUR/2 *] (
+  source = $earnings allowing overdraft up to [EUR/2 20000]
+  destination = @payouts:bank_transfers
+)
+
+set_tx_meta("type", "wage_cash_out")

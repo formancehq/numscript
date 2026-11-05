@@ -1,0 +1,12 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": { "user": "users:new_42" },
+  "testCases": [
+    {
+      "it": "credits 10 USD to the user",
+      "expect.postings": [
+        { "source": "world", "destination": "users:new_42", "amount": 1000, "asset": "USD/2" }
+      ]
+    }
+  ]
+}

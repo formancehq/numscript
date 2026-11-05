@@ -1,0 +1,37 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": {
+    "escrow": "escrow:orders:981",
+    "seller": "sellers:15:payable",
+    "order_id": "981"
+  },
+  "testCases": [
+    {
+      "it": "releases the escrow to the seller minus 10%",
+      "balances": [
+        { "account": "escrow:orders:981", "asset": "EUR/2", "amount": 25000 }
+      ],
+      "expect.postings": [
+        { "source": "escrow:orders:981", "destination": "platform:commissions", "amount": 2500, "asset": "EUR/2" },
+        { "source": "escrow:orders:981", "destination": "sellers:15:payable", "amount": 22500, "asset": "EUR/2" }
+      ],
+      "expect.endBalances.include": [
+        { "account": "escrow:orders:981", "asset": "EUR/2", "amount": 0 }
+      ]
+    },
+    {
+      "it": "rounds the commission down",
+      "balances": [
+        { "account": "escrow:orders:981", "asset": "EUR/2", "amount": 1999 }
+      ],
+      "expect.postings": [
+        { "source": "escrow:orders:981", "destination": "platform:commissions", "amount": 200, "asset": "EUR/2" },
+        { "source": "escrow:orders:981", "destination": "sellers:15:payable", "amount": 1799, "asset": "EUR/2" }
+      ]
+    },
+    {
+      "it": "moves nothing when the escrow is empty",
+      "expect.postings": []
+    }
+  ]
+}

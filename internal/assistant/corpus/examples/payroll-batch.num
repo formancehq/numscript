@@ -1,0 +1,28 @@
+vars {
+  account $company
+  account $employee_1
+  monetary $salary_1
+  account $employee_2
+  monetary $salary_2
+  account $employee_3
+  monetary $salary_3
+  string $period
+}
+
+send $salary_1 (
+  source = $company
+  destination = $employee_1
+)
+
+send $salary_2 (
+  source = $company
+  destination = $employee_2
+)
+
+send $salary_3 (
+  source = $company
+  destination = $employee_3
+)
+
+set_tx_meta("type", "payroll")
+set_tx_meta("period", $period)

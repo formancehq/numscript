@@ -1,0 +1,43 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": {
+    "price": "USD/2 3000",
+    "promo_cap": "USD/2 500",
+    "buyer": "users:42:wallet",
+    "seller": "sellers:7:payable"
+  },
+  "testCases": [
+    {
+      "it": "the campaign pays 5.00 and the buyer the rest",
+      "balances": [
+        { "account": "marketing:launch_campaign", "asset": "USD/2", "amount": 100000 },
+        { "account": "users:42:wallet", "asset": "USD/2", "amount": 5000 }
+      ],
+      "expect.postings": [
+        { "source": "marketing:launch_campaign", "destination": "platform:commission", "amount": 300, "asset": "USD/2" },
+        { "source": "marketing:launch_campaign", "destination": "sellers:7:payable", "amount": 200, "asset": "USD/2" },
+        { "source": "users:42:wallet", "destination": "sellers:7:payable", "amount": 2500, "asset": "USD/2" }
+      ]
+    },
+    {
+      "it": "the buyer pays more when the budget is almost spent",
+      "balances": [
+        { "account": "marketing:launch_campaign", "asset": "USD/2", "amount": 200 },
+        { "account": "users:42:wallet", "asset": "USD/2", "amount": 5000 }
+      ],
+      "expect.postings": [
+        { "source": "marketing:launch_campaign", "destination": "platform:commission", "amount": 200, "asset": "USD/2" },
+        { "source": "users:42:wallet", "destination": "platform:commission", "amount": 100, "asset": "USD/2" },
+        { "source": "users:42:wallet", "destination": "sellers:7:payable", "amount": 2700, "asset": "USD/2" }
+      ]
+    },
+    {
+      "it": "fails when the buyer can't cover the rest",
+      "balances": [
+        { "account": "marketing:launch_campaign", "asset": "USD/2", "amount": 100000 },
+        { "account": "users:42:wallet", "asset": "USD/2", "amount": 2000 }
+      ],
+      "expect.error.missingFunds": true
+    }
+  ]
+}

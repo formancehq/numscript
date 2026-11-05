@@ -1,0 +1,33 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": { "user": "users:1001", "merchant": "merchants:cafe" },
+  "testCases": [
+    {
+      "it": "pays from a positive balance",
+      "variables": { "amount": "USD/2 5000" },
+      "balances": [{ "account": "users:1001", "asset": "USD/2", "amount": 10000 }],
+      "expect.postings": [
+        { "source": "users:1001", "destination": "merchants:cafe", "amount": 5000, "asset": "USD/2" }
+      ]
+    },
+    {
+      "it": "can use the balance plus the full credit line",
+      "variables": { "amount": "USD/2 60000" },
+      "balances": [{ "account": "users:1001", "asset": "USD/2", "amount": 10000 }],
+      "expect.postings": [
+        { "source": "users:1001", "destination": "merchants:cafe", "amount": 60000, "asset": "USD/2" }
+      ]
+    },
+    {
+      "it": "refuses to go below -500 USD",
+      "variables": { "amount": "USD/2 50001" },
+      "expect.error.missingFunds": true
+    },
+    {
+      "it": "counts existing debt against the credit line",
+      "variables": { "amount": "USD/2 40000" },
+      "balances": [{ "account": "users:1001", "asset": "USD/2", "amount": -20000 }],
+      "expect.error.missingFunds": true
+    }
+  ]
+}

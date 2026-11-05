@@ -1,0 +1,20 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": { "amount": "EUR/2 150000", "customer": "customers:812", "reference": "WIRE-2026-0042" },
+  "testCases": [
+    {
+      "it": "credits the customer from the bank account, which goes negative",
+      "expect.postings": [
+        { "source": "banks:bnp:main", "destination": "customers:812", "amount": 150000, "asset": "EUR/2" }
+      ],
+      "expect.txMetadata": [{ "key": "wire_reference", "value": "WIRE-2026-0042" }]
+    },
+    {
+      "it": "works when the bank account is already negative",
+      "balances": [{ "account": "banks:bnp:main", "asset": "EUR/2", "amount": -9000000 }],
+      "expect.postings": [
+        { "source": "banks:bnp:main", "destination": "customers:812", "amount": 150000, "asset": "EUR/2" }
+      ]
+    }
+  ]
+}

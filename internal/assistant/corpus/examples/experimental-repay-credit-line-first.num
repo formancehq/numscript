@@ -1,0 +1,15 @@
+#![feature("experimental-overdraft-function")]
+vars {
+  number $amount
+  account $credit
+  account $wallet
+  monetary $debt = overdraft($credit, USD/2)
+}
+
+send [USD/2 $amount] (
+  source = @bank allowing unbounded overdraft
+  destination = {
+    max $debt to $credit
+    remaining to $wallet
+  }
+)

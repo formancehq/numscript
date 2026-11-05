@@ -1,0 +1,29 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": {
+    "earnings": "workers:31:earnings"
+  },
+  "testCases": [
+    {
+      "it": "pays the earnings plus the full advance",
+      "balances": [
+        { "account": "workers:31:earnings", "asset": "EUR/2", "amount": 50000 }
+      ],
+      "expect.postings": [
+        { "source": "workers:31:earnings", "destination": "payouts:bank_transfers", "amount": 70000, "asset": "EUR/2" }
+      ],
+      "expect.endBalances.include": [
+        { "account": "workers:31:earnings", "asset": "EUR/2", "amount": -20000 }
+      ]
+    },
+    {
+      "it": "pays only what's left of the advance when part of it is already used",
+      "balances": [
+        { "account": "workers:31:earnings", "asset": "EUR/2", "amount": -5000 }
+      ],
+      "expect.postings": [
+        { "source": "workers:31:earnings", "destination": "payouts:bank_transfers", "amount": 15000, "asset": "EUR/2" }
+      ]
+    }
+  ]
+}

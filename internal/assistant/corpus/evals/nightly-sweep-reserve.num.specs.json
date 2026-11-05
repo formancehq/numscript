@@ -1,0 +1,23 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": { "merchant": "merchants:bakery" },
+  "testCases": [
+    {
+      "it": "sweeps everything above 50 EUR",
+      "balances": [{ "account": "merchants:bakery", "asset": "EUR/2", "amount": 12000 }],
+      "expect.postings": [
+        { "source": "merchants:bakery", "destination": "payouts:queue", "amount": 7000, "asset": "EUR/2" }
+      ]
+    },
+    {
+      "it": "moves nothing when the balance is exactly the reserve",
+      "balances": [{ "account": "merchants:bakery", "asset": "EUR/2", "amount": 5000 }],
+      "expect.postings": []
+    },
+    {
+      "it": "moves nothing and does not fail below the reserve",
+      "balances": [{ "account": "merchants:bakery", "asset": "EUR/2", "amount": 3000 }],
+      "expect.postings": []
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+vars {
+  monetary $amount
+  account $wallet
+  account $hold
+  string $authorization_id
+}
+
+send $amount (
+  source = $wallet
+  destination = $hold
+)
+
+set_tx_meta("type", "authorization")
+set_tx_meta("authorization_id", $authorization_id)

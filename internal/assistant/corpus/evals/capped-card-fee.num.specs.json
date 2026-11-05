@@ -1,0 +1,30 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": { "merchant": "merchants:shop42" },
+  "testCases": [
+    {
+      "it": "charges 1.5% under the cap",
+      "variables": { "amount": "EUR/2 10000" },
+      "expect.movements": [
+        { "source": "psp:adyen", "destination": "platform:fees", "amount": 150, "asset": "EUR/2" },
+        { "source": "psp:adyen", "destination": "merchants:shop42", "amount": 9850, "asset": "EUR/2" }
+      ]
+    },
+    {
+      "it": "caps the fee at 5 EUR",
+      "variables": { "amount": "EUR/2 100000" },
+      "expect.movements": [
+        { "source": "psp:adyen", "destination": "platform:fees", "amount": 500, "asset": "EUR/2" },
+        { "source": "psp:adyen", "destination": "merchants:shop42", "amount": 99500, "asset": "EUR/2" }
+      ]
+    },
+    {
+      "it": "caps the fee just above the threshold",
+      "variables": { "amount": "EUR/2 33400" },
+      "expect.movements": [
+        { "source": "psp:adyen", "destination": "platform:fees", "amount": 500, "asset": "EUR/2" },
+        { "source": "psp:adyen", "destination": "merchants:shop42", "amount": 32900, "asset": "EUR/2" }
+      ]
+    }
+  ]
+}

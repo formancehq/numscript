@@ -1,0 +1,11 @@
+vars {
+  account $wallet
+  string $kyc_level
+  monetary $daily_limit
+  string $review_id
+}
+
+set_account_meta($wallet, "kyc_level", $kyc_level)
+set_account_meta($wallet, "daily_limit", $daily_limit)
+set_tx_meta("type", "kyc_upgrade")
+set_tx_meta("review_id", $review_id)

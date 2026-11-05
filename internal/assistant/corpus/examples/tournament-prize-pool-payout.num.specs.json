@@ -1,0 +1,30 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": {
+    "pool": "tournaments:2026_finals:pool",
+    "first": "players:1:wallet",
+    "second": "players:2:wallet",
+    "third": "players:3:wallet",
+    "rake_pct": "5"
+  },
+  "testCases": [
+    {
+      "it": "keeps 5% in the pool and pays 50/30/20 of the rest",
+      "balances": [
+        { "account": "tournaments:2026_finals:pool", "asset": "USD/2", "amount": 100000 }
+      ],
+      "expect.postings": [
+        { "source": "tournaments:2026_finals:pool", "destination": "players:1:wallet", "amount": 47500, "asset": "USD/2" },
+        { "source": "tournaments:2026_finals:pool", "destination": "players:2:wallet", "amount": 28500, "asset": "USD/2" },
+        { "source": "tournaments:2026_finals:pool", "destination": "players:3:wallet", "amount": 19000, "asset": "USD/2" }
+      ],
+      "expect.endBalances.include": [
+        { "account": "tournaments:2026_finals:pool", "asset": "USD/2", "amount": 5000 }
+      ]
+    },
+    {
+      "it": "pays nothing when the pool is empty",
+      "expect.postings": []
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "metadata": [
+    { "account": "merchants:a", "key": "commission_rate", "value": "2.5%" },
+    { "account": "merchants:b", "key": "commission_rate", "value": "4%" }
+  ],
+  "testCases": [
+    {
+      "it": "applies the 2.5% rate of merchant a",
+      "variables": { "amount": "EUR/2 10000", "merchant": "merchants:a" },
+      "expect.movements": [
+        { "source": "psp:checkout", "destination": "platform:commissions", "amount": 250, "asset": "EUR/2" },
+        { "source": "psp:checkout", "destination": "merchants:a", "amount": 9750, "asset": "EUR/2" }
+      ]
+    },
+    {
+      "it": "applies the 4% rate of merchant b",
+      "variables": { "amount": "EUR/2 5000", "merchant": "merchants:b" },
+      "expect.movements": [
+        { "source": "psp:checkout", "destination": "platform:commissions", "amount": 200, "asset": "EUR/2" },
+        { "source": "psp:checkout", "destination": "merchants:b", "amount": 4800, "asset": "EUR/2" }
+      ]
+    }
+  ]
+}

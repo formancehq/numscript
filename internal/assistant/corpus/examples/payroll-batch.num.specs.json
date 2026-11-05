@@ -1,0 +1,36 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": {
+    "company": "companies:acme:main",
+    "employee_1": "employees:101:wallet",
+    "salary_1": "EUR/2 320000",
+    "employee_2": "employees:102:wallet",
+    "salary_2": "EUR/2 285000",
+    "employee_3": "employees:103:wallet",
+    "salary_3": "EUR/2 410000",
+    "period": "2026-11"
+  },
+  "testCases": [
+    {
+      "it": "pays every employee",
+      "balances": [
+        { "account": "companies:acme:main", "asset": "EUR/2", "amount": 2000000 }
+      ],
+      "expect.postings": [
+        { "source": "companies:acme:main", "destination": "employees:101:wallet", "amount": 320000, "asset": "EUR/2" },
+        { "source": "companies:acme:main", "destination": "employees:102:wallet", "amount": 285000, "asset": "EUR/2" },
+        { "source": "companies:acme:main", "destination": "employees:103:wallet", "amount": 410000, "asset": "EUR/2" }
+      ],
+      "expect.endBalances.include": [
+        { "account": "companies:acme:main", "asset": "EUR/2", "amount": 985000 }
+      ]
+    },
+    {
+      "it": "pays nobody when the account can't cover the last salary",
+      "balances": [
+        { "account": "companies:acme:main", "asset": "EUR/2", "amount": 1000000 }
+      ],
+      "expect.error.missingFunds": true
+    }
+  ]
+}

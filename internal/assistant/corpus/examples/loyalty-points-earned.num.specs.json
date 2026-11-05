@@ -1,0 +1,27 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": {
+    "member": "loyalty:members:42",
+    "points_asset": "MILES",
+    "base_points": "120",
+    "bonus_points": "30"
+  },
+  "testCases": [
+    {
+      "it": "credits base plus bonus points",
+      "expect.postings": [
+        { "source": "world", "destination": "loyalty:members:42", "amount": 150, "asset": "MILES" }
+      ],
+      "expect.txMetadata": [
+        { "key": "type", "value": "points_earned" }
+      ]
+    },
+    {
+      "it": "credits only the base points when no campaign is running",
+      "variables": { "bonus_points": "0" },
+      "expect.postings": [
+        { "source": "world", "destination": "loyalty:members:42", "amount": 120, "asset": "MILES" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": {
+    "big_room": "users:1:wallet",
+    "small_room": "users:2:wallet",
+    "landlord": "landlords:9:payable"
+  },
+  "testCases": [
+    {
+      "it": "each roommate pays their share",
+      "balances": [
+        { "account": "users:1:wallet", "asset": "EUR/2", "amount": 100000 },
+        { "account": "users:2:wallet", "asset": "EUR/2", "amount": 100000 }
+      ],
+      "expect.postings": [
+        { "source": "users:1:wallet", "destination": "landlords:9:payable", "amount": 72000, "asset": "EUR/2" },
+        { "source": "users:2:wallet", "destination": "landlords:9:payable", "amount": 48000, "asset": "EUR/2" }
+      ]
+    },
+    {
+      "it": "fails when one roommate can't pay their share, even if the other could",
+      "balances": [
+        { "account": "users:1:wallet", "asset": "EUR/2", "amount": 200000 },
+        { "account": "users:2:wallet", "asset": "EUR/2", "amount": 40000 }
+      ],
+      "expect.error.missingFunds": true
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": { "amount": "USD/2 10000", "merchant": "merchants:21", "customer": "customers:600:wallet" },
+  "balances": [{ "account": "platform:fees", "asset": "USD/2", "amount": 1000000 }],
+  "testCases": [
+    {
+      "it": "refunds 3% from fees and 97% from the merchant",
+      "balances": [{ "account": "merchants:21", "asset": "USD/2", "amount": 50000 }],
+      "expect.movements": [
+        { "source": "platform:fees", "destination": "customers:600:wallet", "amount": 300, "asset": "USD/2" },
+        { "source": "merchants:21", "destination": "customers:600:wallet", "amount": 9700, "asset": "USD/2" }
+      ]
+    },
+    {
+      "it": "fails when the merchant can't cover its 97%",
+      "balances": [{ "account": "merchants:21", "asset": "USD/2", "amount": 9699 }],
+      "expect.error.missingFunds": true
+    }
+  ]
+}

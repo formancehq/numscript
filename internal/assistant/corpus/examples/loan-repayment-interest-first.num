@@ -1,0 +1,18 @@
+vars {
+  monetary $payment
+  monetary $interest_due
+  account $wallet
+  account $loan
+  string $loan_id
+}
+
+send $payment (
+  source = $wallet
+  destination = {
+    max $interest_due to @platform:revenue:interest
+    remaining to $loan
+  }
+)
+
+set_tx_meta("type", "loan_repayment")
+set_tx_meta("loan_id", $loan_id)

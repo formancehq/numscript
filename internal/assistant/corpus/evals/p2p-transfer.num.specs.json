@@ -1,0 +1,30 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": { "amount": "USD/2 2500", "sender": "users:alice:wallet", "recipient": "users:bob:wallet" },
+  "testCases": [
+    {
+      "it": "moves the amount from the sender to the recipient",
+      "balances": [{ "account": "users:alice:wallet", "asset": "USD/2", "amount": 10000 }],
+      "expect.postings": [
+        { "source": "users:alice:wallet", "destination": "users:bob:wallet", "amount": 2500, "asset": "USD/2" }
+      ]
+    },
+    {
+      "it": "allows sending the whole balance",
+      "balances": [{ "account": "users:alice:wallet", "asset": "USD/2", "amount": 2500 }],
+      "expect.postings": [
+        { "source": "users:alice:wallet", "destination": "users:bob:wallet", "amount": 2500, "asset": "USD/2" }
+      ]
+    },
+    {
+      "it": "fails when the sender has less than the amount",
+      "balances": [{ "account": "users:alice:wallet", "asset": "USD/2", "amount": 2499 }],
+      "expect.error.missingFunds": true
+    },
+    {
+      "it": "fails when the sender only has another currency",
+      "balances": [{ "account": "users:alice:wallet", "asset": "EUR/2", "amount": 10000 }],
+      "expect.error.missingFunds": true
+    }
+  ]
+}

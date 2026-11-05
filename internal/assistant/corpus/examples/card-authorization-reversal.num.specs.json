@@ -1,0 +1,22 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": {
+    "hold": "holds:auth_123",
+    "wallet": "users:42:wallet"
+  },
+  "testCases": [
+    {
+      "it": "returns the held amount to the wallet",
+      "balances": [
+        { "account": "holds:auth_123", "asset": "USD/2", "amount": 8000 }
+      ],
+      "expect.postings": [
+        { "source": "holds:auth_123", "destination": "users:42:wallet", "amount": 8000, "asset": "USD/2" }
+      ]
+    },
+    {
+      "it": "moves nothing when the hold is already empty",
+      "expect.postings": []
+    }
+  ]
+}

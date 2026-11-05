@@ -1,0 +1,19 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": { "amount": "USD/2 10000", "customer": "customers:5", "seller": "sellers:12" },
+  "testCases": [
+    {
+      "it": "deducts 2% from the seller's share",
+      "balances": [{ "account": "customers:5", "asset": "USD/2", "amount": 10000 }],
+      "expect.movements": [
+        { "source": "customers:5", "destination": "fees", "amount": 200, "asset": "USD/2" },
+        { "source": "customers:5", "destination": "sellers:12", "amount": 9800, "asset": "USD/2" }
+      ]
+    },
+    {
+      "it": "fails when the customer can't pay the amount",
+      "balances": [{ "account": "customers:5", "asset": "USD/2", "amount": 9999 }],
+      "expect.error.missingFunds": true
+    }
+  ]
+}

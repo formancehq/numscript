@@ -1,0 +1,30 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": {
+    "user": "users:42:wallet",
+    "merchant": "merchants:7:payable"
+  },
+  "balances": [
+    { "account": "users:42:wallet", "asset": "USD/2", "amount": 2000 },
+    { "account": "users:42:wallet", "asset": "USD/2", "amount": 5000, "scope": "reserved" }
+  ],
+  "testCases": [
+    {
+      "it": "charges the final price and releases the rest",
+      "variables": { "final_price": "USD/2 4200" },
+      "expect.postings": [
+        { "source": "users:42:wallet", "sourceScope": "reserved", "destination": "merchants:7:payable", "amount": 4200, "asset": "USD/2" },
+        { "source": "users:42:wallet", "sourceScope": "reserved", "destination": "users:42:wallet", "amount": 800, "asset": "USD/2" }
+      ],
+      "expect.endBalances.include": [
+        { "account": "users:42:wallet", "asset": "USD/2", "amount": 2800 },
+        { "account": "users:42:wallet", "asset": "USD/2", "amount": 0, "scope": "reserved" }
+      ]
+    },
+    {
+      "it": "fails when the final price is above the reservation",
+      "variables": { "final_price": "USD/2 6000" },
+      "expect.error.missingFunds": true
+    }
+  ]
+}

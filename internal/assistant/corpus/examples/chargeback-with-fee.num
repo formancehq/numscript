@@ -1,0 +1,17 @@
+vars {
+  monetary $amount
+  monetary $fee
+  account $merchant
+  string $dispute_id
+}
+
+send $amount + $fee (
+  source = $merchant allowing unbounded overdraft
+  destination = {
+    max $fee to @platform:fees:chargebacks
+    remaining to @psp:card
+  }
+)
+
+set_tx_meta("type", "chargeback")
+set_tx_meta("dispute_id", $dispute_id)

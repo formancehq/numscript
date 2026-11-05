@@ -1,0 +1,25 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": {
+    "merchant": "merchants:7:payable"
+  },
+  "balances": [
+    { "account": "merchants:7:payable", "asset": "EUR/2", "amount": 500000 }
+  ],
+  "testCases": [
+    {
+      "it": "sends a small payout instantly",
+      "variables": { "amount": "40000" },
+      "expect.postings": [
+        { "source": "merchants:7:payable", "destination": "payouts:instant", "amount": 40000, "asset": "EUR/2" }
+      ]
+    },
+    {
+      "it": "sends a large payout entirely by bank transfer",
+      "variables": { "amount": "250000" },
+      "expect.postings": [
+        { "source": "merchants:7:payable", "destination": "payouts:bank_transfer", "amount": 250000, "asset": "EUR/2" }
+      ]
+    }
+  ]
+}

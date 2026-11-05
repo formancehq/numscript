@@ -1,0 +1,9 @@
+#![feature("experimental-asset-colors")]
+vars {
+  account $user
+}
+
+send [USD/2 1000] (
+  source = @platform:marketing \ "PROMO" allowing unbounded overdraft
+  destination = $user
+)

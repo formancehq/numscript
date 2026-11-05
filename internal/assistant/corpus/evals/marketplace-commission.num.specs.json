@@ -1,0 +1,28 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": { "buyer": "buyers:31", "seller": "sellers:9" },
+  "balances": [{ "account": "buyers:31", "asset": "EUR/2", "amount": 50000 }],
+  "testCases": [
+    {
+      "it": "takes 3.5% and gives the rest to the seller",
+      "variables": { "amount": "EUR/2 10000" },
+      "expect.movements": [
+        { "source": "buyers:31", "destination": "platform:commissions", "amount": 350, "asset": "EUR/2" },
+        { "source": "buyers:31", "destination": "sellers:9", "amount": 9650, "asset": "EUR/2" }
+      ]
+    },
+    {
+      "it": "gives the rounding cent to the platform",
+      "variables": { "amount": "EUR/2 1999" },
+      "expect.movements": [
+        { "source": "buyers:31", "destination": "platform:commissions", "amount": 70, "asset": "EUR/2" },
+        { "source": "buyers:31", "destination": "sellers:9", "amount": 1929, "asset": "EUR/2" }
+      ]
+    },
+    {
+      "it": "fails when the buyer can't pay",
+      "variables": { "amount": "EUR/2 50001" },
+      "expect.error.missingFunds": true
+    }
+  ]
+}

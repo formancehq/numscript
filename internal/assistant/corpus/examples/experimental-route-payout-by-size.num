@@ -1,0 +1,13 @@
+#![feature("experimental-oneof")]
+vars {
+  number $amount
+  account $merchant
+}
+
+send [EUR/2 $amount] (
+  source = $merchant
+  destination = oneof {
+    max [EUR/2 100000] to @payouts:instant
+    remaining to @payouts:bank_transfer
+  }
+)

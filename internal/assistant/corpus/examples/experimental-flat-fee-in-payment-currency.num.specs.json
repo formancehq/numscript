@@ -1,0 +1,37 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": {
+    "customer": "users:42:wallet",
+    "merchant": "merchants:7:payable"
+  },
+  "testCases": [
+    {
+      "it": "charges the fee in EUR for a EUR payment",
+      "variables": { "amount": "EUR/2 2000" },
+      "balances": [
+        { "account": "users:42:wallet", "asset": "EUR/2", "amount": 10000 }
+      ],
+      "expect.postings": [
+        { "source": "users:42:wallet", "destination": "merchants:7:payable", "amount": 2000, "asset": "EUR/2" },
+        { "source": "users:42:wallet", "destination": "platform:fees", "amount": 50, "asset": "EUR/2" }
+      ],
+      "expect.txMetadata": [
+        { "key": "amount_cents", "value": "2000" }
+      ]
+    },
+    {
+      "it": "charges the fee in GBP for a GBP payment",
+      "variables": { "amount": "GBP/2 1500" },
+      "balances": [
+        { "account": "users:42:wallet", "asset": "GBP/2", "amount": 10000 }
+      ],
+      "expect.postings": [
+        { "source": "users:42:wallet", "destination": "merchants:7:payable", "amount": 1500, "asset": "GBP/2" },
+        { "source": "users:42:wallet", "destination": "platform:fees", "amount": 50, "asset": "GBP/2" }
+      ],
+      "expect.txMetadata": [
+        { "key": "amount_cents", "value": "1500" }
+      ]
+    }
+  ]
+}

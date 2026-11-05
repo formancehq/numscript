@@ -1,0 +1,34 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": {
+    "food": "EUR/2 2450", "delivery_fee": "EUR/2 299", "tip": "EUR/2 300",
+    "customer": "customers:44", "restaurant": "restaurants:pizza-roma", "courier": "couriers:17",
+    "order_id": "ord_8f2k"
+  },
+  "testCases": [
+    {
+      "it": "pays restaurant, delivery and tip",
+      "balances": [{ "account": "customers:44", "asset": "EUR/2", "amount": 10000 }],
+      "expect.movements": [
+        { "source": "customers:44", "destination": "restaurants:pizza-roma", "amount": 2450, "asset": "EUR/2" },
+        { "source": "customers:44", "destination": "platform:delivery", "amount": 299, "asset": "EUR/2" },
+        { "source": "customers:44", "destination": "couriers:17", "amount": 300, "asset": "EUR/2" }
+      ],
+      "expect.txMetadata": [{ "key": "order_id", "value": "ord_8f2k" }]
+    },
+    {
+      "it": "pays nothing to the courier with no tip",
+      "variables": { "tip": "EUR/2 0" },
+      "balances": [{ "account": "customers:44", "asset": "EUR/2", "amount": 10000 }],
+      "expect.movements": [
+        { "source": "customers:44", "destination": "restaurants:pizza-roma", "amount": 2450, "asset": "EUR/2" },
+        { "source": "customers:44", "destination": "platform:delivery", "amount": 299, "asset": "EUR/2" }
+      ]
+    },
+    {
+      "it": "fails when the wallet covers food and delivery but not the tip",
+      "balances": [{ "account": "customers:44", "asset": "EUR/2", "amount": 2900 }],
+      "expect.error.missingFunds": true
+    }
+  ]
+}

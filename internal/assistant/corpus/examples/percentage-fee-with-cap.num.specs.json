@@ -1,0 +1,37 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": {
+    "amount": "USD/2 20000",
+    "fee_cap": "USD/2 100",
+    "customer": "users:42:wallet",
+    "merchant": "merchants:7:payable"
+  },
+  "testCases": [
+    {
+      "it": "caps the fee at 1.00 on a large payment",
+      "balances": [
+        { "account": "users:42:wallet", "asset": "USD/2", "amount": 50000 }
+      ],
+      "expect.postings": [
+        { "source": "users:42:wallet", "destination": "platform:fees", "amount": 100, "asset": "USD/2" },
+        { "source": "users:42:wallet", "destination": "merchants:7:payable", "amount": 300, "asset": "USD/2" },
+        { "source": "users:42:wallet", "destination": "merchants:7:payable", "amount": 19600, "asset": "USD/2" }
+      ],
+      "expect.endBalances.include": [
+        { "account": "platform:fees", "asset": "USD/2", "amount": 100 },
+        { "account": "merchants:7:payable", "asset": "USD/2", "amount": 19900 }
+      ]
+    },
+    {
+      "it": "takes a plain 2% below the cap",
+      "variables": { "amount": "USD/2 3000" },
+      "balances": [
+        { "account": "users:42:wallet", "asset": "USD/2", "amount": 50000 }
+      ],
+      "expect.postings": [
+        { "source": "users:42:wallet", "destination": "platform:fees", "amount": 60, "asset": "USD/2" },
+        { "source": "users:42:wallet", "destination": "merchants:7:payable", "amount": 2940, "asset": "USD/2" }
+      ]
+    }
+  ]
+}

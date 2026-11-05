@@ -1,0 +1,30 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": {
+    "amount": "USDC/2 1000",
+    "user": "users:42:wallet",
+    "merchant": "merchants:7:payable"
+  },
+  "testCases": [
+    {
+      "it": "converts the missing part from USDC/6",
+      "balances": [
+        { "account": "users:42:wallet", "asset": "USDC/2", "amount": 300 },
+        { "account": "users:42:wallet", "asset": "USDC/6", "amount": 10000000 }
+      ],
+      "expect.postings": [
+        { "source": "users:42:wallet", "destination": "platform:swap", "amount": 7000000, "asset": "USDC/6" },
+        { "source": "platform:swap", "destination": "users:42:wallet", "amount": 700, "asset": "USDC/2" },
+        { "source": "users:42:wallet", "destination": "merchants:7:payable", "amount": 1000, "asset": "USDC/2" }
+      ]
+    },
+    {
+      "it": "fails when both together are short",
+      "balances": [
+        { "account": "users:42:wallet", "asset": "USDC/2", "amount": 300 },
+        { "account": "users:42:wallet", "asset": "USDC/6", "amount": 5000000 }
+      ],
+      "expect.error.missingFunds": true
+    }
+  ]
+}

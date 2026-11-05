@@ -1,0 +1,41 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": {
+    "fare": "EUR/2 2400",
+    "rider": "riders:42:wallet",
+    "driver": "drivers:9:payable",
+    "ride_id": "ride_2001"
+  },
+  "testCases": [
+    {
+      "it": "splits the fare between VAT, platform and driver",
+      "balances": [
+        { "account": "riders:42:wallet", "asset": "EUR/2", "amount": 5000 }
+      ],
+      "expect.postings": [
+        { "source": "riders:42:wallet", "destination": "tax:vat", "amount": 80, "asset": "EUR/2" },
+        { "source": "riders:42:wallet", "destination": "platform:revenue", "amount": 400, "asset": "EUR/2" },
+        { "source": "riders:42:wallet", "destination": "drivers:9:payable", "amount": 1920, "asset": "EUR/2" }
+      ]
+    },
+    {
+      "it": "gives rounding leftovers to the first entries, not to remaining",
+      "variables": { "fare": "EUR/2 1001" },
+      "balances": [
+        { "account": "riders:42:wallet", "asset": "EUR/2", "amount": 5000 }
+      ],
+      "expect.postings": [
+        { "source": "riders:42:wallet", "destination": "tax:vat", "amount": 34, "asset": "EUR/2" },
+        { "source": "riders:42:wallet", "destination": "platform:revenue", "amount": 167, "asset": "EUR/2" },
+        { "source": "riders:42:wallet", "destination": "drivers:9:payable", "amount": 800, "asset": "EUR/2" }
+      ]
+    },
+    {
+      "it": "fails when the rider's wallet is short",
+      "balances": [
+        { "account": "riders:42:wallet", "asset": "EUR/2", "amount": 1000 }
+      ],
+      "expect.error.missingFunds": true
+    }
+  ]
+}

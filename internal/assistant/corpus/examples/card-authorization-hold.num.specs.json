@@ -1,0 +1,31 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": {
+    "amount": "USD/2 8000",
+    "wallet": "users:42:wallet",
+    "hold": "holds:auth_123",
+    "authorization_id": "auth_123"
+  },
+  "testCases": [
+    {
+      "it": "moves the authorized amount to the hold account",
+      "balances": [
+        { "account": "users:42:wallet", "asset": "USD/2", "amount": 10000 }
+      ],
+      "expect.postings": [
+        { "source": "users:42:wallet", "destination": "holds:auth_123", "amount": 8000, "asset": "USD/2" }
+      ],
+      "expect.txMetadata": [
+        { "key": "type", "value": "authorization" },
+        { "key": "authorization_id", "value": "auth_123" }
+      ]
+    },
+    {
+      "it": "declines when the wallet is short",
+      "balances": [
+        { "account": "users:42:wallet", "asset": "USD/2", "amount": 5000 }
+      ],
+      "expect.error.missingFunds": true
+    }
+  ]
+}

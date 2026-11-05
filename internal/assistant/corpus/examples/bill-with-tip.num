@@ -1,0 +1,20 @@
+vars {
+  monetary $bill
+  monetary $tip
+  account $restaurant
+  account $tip_pool
+}
+
+send $bill + $tip (
+  source = @psp:card allowing unbounded overdraft
+  destination = {
+    max $tip to $tip_pool
+    remaining to {
+      3% to @platform:fees
+      remaining to $restaurant
+    }
+  }
+)
+
+set_tx_meta("bill", $bill)
+set_tx_meta("tip", $tip)

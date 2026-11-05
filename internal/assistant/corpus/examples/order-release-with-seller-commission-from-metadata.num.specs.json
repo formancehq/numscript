@@ -1,0 +1,39 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": {
+    "order": "orders:981"
+  },
+  "metadata": [
+    { "account": "orders:981", "key": "seller", "value": "sellers:7:payable" },
+    { "account": "sellers:7:payable", "key": "commission", "value": "12.5%" }
+  ],
+  "testCases": [
+    {
+      "it": "pays the commission from the seller's metadata and the rest to the seller",
+      "balances": [
+        { "account": "orders:981", "asset": "EUR/2", "amount": 4000 }
+      ],
+      "expect.postings": [
+        { "source": "orders:981", "destination": "platform:commission", "amount": 500, "asset": "EUR/2" },
+        { "source": "orders:981", "destination": "sellers:7:payable", "amount": 3500, "asset": "EUR/2" }
+      ],
+      "expect.txMetadata": [
+        { "key": "seller", "value": "sellers:7:payable" }
+      ]
+    },
+    {
+      "it": "uses a different rate for another seller",
+      "metadata": [
+        { "account": "orders:981", "key": "seller", "value": "sellers:8:payable" },
+        { "account": "sellers:8:payable", "key": "commission", "value": "5%" }
+      ],
+      "balances": [
+        { "account": "orders:981", "asset": "EUR/2", "amount": 4000 }
+      ],
+      "expect.postings": [
+        { "source": "orders:981", "destination": "platform:commission", "amount": 200, "asset": "EUR/2" },
+        { "source": "orders:981", "destination": "sellers:8:payable", "amount": 3800, "asset": "EUR/2" }
+      ]
+    }
+  ]
+}

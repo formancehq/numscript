@@ -1,0 +1,13 @@
+#![feature("experimental-mid-script-function-call")]
+vars {
+  monetary $amount
+  account $customer
+  account $merchant
+}
+
+send $amount (
+  source = $customer
+  destination = $merchant
+)
+
+set_tx_meta("balance_after", balance($customer, USD/2))

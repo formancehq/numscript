@@ -1,0 +1,19 @@
+vars {
+  monetary $sell
+  monetary $buy
+  account $wallet
+  string $rate
+}
+
+send $sell (
+  source = $wallet
+  destination = @fx:desk
+)
+
+send $buy (
+  source = @fx:desk
+  destination = $wallet
+)
+
+set_tx_meta("type", "fx")
+set_tx_meta("rate", $rate)

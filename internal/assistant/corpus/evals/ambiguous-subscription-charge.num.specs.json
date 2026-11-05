@@ -1,0 +1,18 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": { "price": "EUR/2 999", "wallet": "users:88:wallet" },
+  "testCases": [
+    {
+      "it": "charges the price",
+      "balances": [{ "account": "users:88:wallet", "asset": "EUR/2", "amount": 5000 }],
+      "expect.postings": [
+        { "source": "users:88:wallet", "destination": "platform:subscriptions", "amount": 999, "asset": "EUR/2" }
+      ]
+    },
+    {
+      "it": "fails when the wallet is short",
+      "balances": [{ "account": "users:88:wallet", "asset": "EUR/2", "amount": 500 }],
+      "expect.error.missingFunds": true
+    }
+  ]
+}

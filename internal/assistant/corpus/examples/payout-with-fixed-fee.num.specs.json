@@ -1,0 +1,40 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": {
+    "amount": "EUR/2 10000",
+    "fee": "EUR/2 150",
+    "wallet": "users:42:wallet"
+  },
+  "testCases": [
+    {
+      "it": "sends the full amount to the bank and the fee to the platform",
+      "balances": [
+        { "account": "users:42:wallet", "asset": "EUR/2", "amount": 20000 }
+      ],
+      "expect.postings": [
+        { "source": "users:42:wallet", "destination": "platform:fees:payouts", "amount": 150, "asset": "EUR/2" },
+        { "source": "users:42:wallet", "destination": "banks:main", "amount": 10000, "asset": "EUR/2" }
+      ],
+      "expect.endBalances.include": [
+        { "account": "users:42:wallet", "asset": "EUR/2", "amount": 9850 }
+      ]
+    },
+    {
+      "it": "fails when the wallet covers the amount but not the fee",
+      "balances": [
+        { "account": "users:42:wallet", "asset": "EUR/2", "amount": 10000 }
+      ],
+      "expect.error.missingFunds": true
+    },
+    {
+      "it": "makes no fee posting when the fee is waived",
+      "variables": { "fee": "EUR/2 0" },
+      "balances": [
+        { "account": "users:42:wallet", "asset": "EUR/2", "amount": 10000 }
+      ],
+      "expect.postings": [
+        { "source": "users:42:wallet", "destination": "banks:main", "amount": 10000, "asset": "EUR/2" }
+      ]
+    }
+  ]
+}

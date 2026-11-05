@@ -1,0 +1,39 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": {
+    "amount": "USD/2 3000",
+    "user": "users:42:wallet",
+    "merchant": "merchants:7:payable"
+  },
+  "testCases": [
+    {
+      "it": "uses promo credit first, then normal money",
+      "balances": [
+        { "account": "users:42:wallet", "asset": "USD/2", "amount": 1000, "color": "PROMO" },
+        { "account": "users:42:wallet", "asset": "USD/2", "amount": 10000 }
+      ],
+      "expect.postings": [
+        { "source": "users:42:wallet", "destination": "merchants:7:payable", "amount": 1000, "asset": "USD/2", "color": "PROMO" },
+        { "source": "users:42:wallet", "destination": "merchants:7:payable", "amount": 2000, "asset": "USD/2" }
+      ]
+    },
+    {
+      "it": "pays only with promo credit when it is enough",
+      "balances": [
+        { "account": "users:42:wallet", "asset": "USD/2", "amount": 5000, "color": "PROMO" },
+        { "account": "users:42:wallet", "asset": "USD/2", "amount": 10000 }
+      ],
+      "expect.postings": [
+        { "source": "users:42:wallet", "destination": "merchants:7:payable", "amount": 3000, "asset": "USD/2", "color": "PROMO" }
+      ]
+    },
+    {
+      "it": "fails when promo and normal money together are short",
+      "balances": [
+        { "account": "users:42:wallet", "asset": "USD/2", "amount": 1000, "color": "PROMO" },
+        { "account": "users:42:wallet", "asset": "USD/2", "amount": 1000 }
+      ],
+      "expect.error.missingFunds": true
+    }
+  ]
+}

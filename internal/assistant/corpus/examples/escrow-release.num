@@ -1,0 +1,16 @@
+vars {
+  account $escrow
+  account $seller
+  string $order_id
+}
+
+send [EUR/2 *] (
+  source = $escrow
+  destination = {
+    10% to @platform:commissions
+    remaining to $seller
+  }
+)
+
+set_tx_meta("type", "escrow_release")
+set_tx_meta("order_id", $order_id)

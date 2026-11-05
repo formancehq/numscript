@@ -1,0 +1,30 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": { "order": "orders:5521", "seller": "sellers:204" },
+  "balances": [{ "account": "orders:5521", "asset": "EUR/2", "amount": 25000 }],
+  "testCases": [
+    {
+      "it": "splits commission, VAT and seller share",
+      "variables": { "amount": "EUR/2 10000" },
+      "expect.movements": [
+        { "source": "orders:5521", "destination": "taxes:vat", "amount": 200, "asset": "EUR/2" },
+        { "source": "orders:5521", "destination": "platform:revenue", "amount": 800, "asset": "EUR/2" },
+        { "source": "orders:5521", "destination": "sellers:204", "amount": 9000, "asset": "EUR/2" }
+      ]
+    },
+    {
+      "it": "settles the whole order balance",
+      "variables": { "amount": "EUR/2 25000" },
+      "expect.movements": [
+        { "source": "orders:5521", "destination": "taxes:vat", "amount": 500, "asset": "EUR/2" },
+        { "source": "orders:5521", "destination": "platform:revenue", "amount": 2000, "asset": "EUR/2" },
+        { "source": "orders:5521", "destination": "sellers:204", "amount": 22500, "asset": "EUR/2" }
+      ]
+    },
+    {
+      "it": "fails when the order holds less than the amount",
+      "variables": { "amount": "EUR/2 30000" },
+      "expect.error.missingFunds": true
+    }
+  ]
+}

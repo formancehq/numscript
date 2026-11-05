@@ -1,0 +1,39 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": {
+    "amount": "USD/2 5000",
+    "gift_card": "users:42:gift_card",
+    "wallet": "users:42:wallet",
+    "merchant": "merchants:7:payable"
+  },
+  "testCases": [
+    {
+      "it": "uses the gift card when it covers the price",
+      "balances": [
+        { "account": "users:42:gift_card", "asset": "USD/2", "amount": 6000 },
+        { "account": "users:42:wallet", "asset": "USD/2", "amount": 20000 }
+      ],
+      "expect.postings": [
+        { "source": "users:42:gift_card", "destination": "merchants:7:payable", "amount": 5000, "asset": "USD/2" }
+      ]
+    },
+    {
+      "it": "uses only the wallet when the gift card is short",
+      "balances": [
+        { "account": "users:42:gift_card", "asset": "USD/2", "amount": 1000 },
+        { "account": "users:42:wallet", "asset": "USD/2", "amount": 20000 }
+      ],
+      "expect.postings": [
+        { "source": "users:42:wallet", "destination": "merchants:7:payable", "amount": 5000, "asset": "USD/2" }
+      ]
+    },
+    {
+      "it": "fails when neither covers the price alone",
+      "balances": [
+        { "account": "users:42:gift_card", "asset": "USD/2", "amount": 3000 },
+        { "account": "users:42:wallet", "asset": "USD/2", "amount": 3000 }
+      ],
+      "expect.error.missingFunds": true
+    }
+  ]
+}

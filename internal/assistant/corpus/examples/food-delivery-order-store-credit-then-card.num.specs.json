@@ -1,0 +1,36 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": {
+    "total": "EUR/2 3250",
+    "delivery_fee": "EUR/2 250",
+    "store_credit": "users:42:store_credit",
+    "courier": "couriers:17:earnings",
+    "restaurant": "restaurants:5:payable",
+    "order_id": "ord_8812"
+  },
+  "testCases": [
+    {
+      "it": "uses the store credit first and charges the rest to the card",
+      "balances": [
+        { "account": "users:42:store_credit", "asset": "EUR/2", "amount": 1000 }
+      ],
+      "expect.postings": [
+        { "source": "users:42:store_credit", "destination": "couriers:17:earnings", "amount": 250, "asset": "EUR/2" },
+        { "source": "users:42:store_credit", "destination": "platform:commission", "amount": 450, "asset": "EUR/2" },
+        { "source": "users:42:store_credit", "destination": "restaurants:5:payable", "amount": 300, "asset": "EUR/2" },
+        { "source": "psp:card_payments", "destination": "restaurants:5:payable", "amount": 2250, "asset": "EUR/2" }
+      ],
+      "expect.txMetadata": [
+        { "key": "order_id", "value": "ord_8812" }
+      ]
+    },
+    {
+      "it": "charges everything to the card when there is no store credit",
+      "expect.postings": [
+        { "source": "psp:card_payments", "destination": "couriers:17:earnings", "amount": 250, "asset": "EUR/2" },
+        { "source": "psp:card_payments", "destination": "platform:commission", "amount": 450, "asset": "EUR/2" },
+        { "source": "psp:card_payments", "destination": "restaurants:5:payable", "amount": 2550, "asset": "EUR/2" }
+      ]
+    }
+  ]
+}

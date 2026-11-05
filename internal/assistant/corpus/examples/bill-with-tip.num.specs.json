@@ -1,0 +1,31 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": {
+    "bill": "EUR/2 5000",
+    "tip": "EUR/2 750",
+    "restaurant": "restaurants:12:payable",
+    "tip_pool": "restaurants:12:tips"
+  },
+  "testCases": [
+    {
+      "it": "gives the tip to staff and takes the fee on the bill only",
+      "expect.postings": [
+        { "source": "psp:card", "destination": "restaurants:12:tips", "amount": 750, "asset": "EUR/2" },
+        { "source": "psp:card", "destination": "platform:fees", "amount": 150, "asset": "EUR/2" },
+        { "source": "psp:card", "destination": "restaurants:12:payable", "amount": 4850, "asset": "EUR/2" }
+      ],
+      "expect.txMetadata": [
+        { "key": "bill", "value": "EUR/2 5000" },
+        { "key": "tip", "value": "EUR/2 750" }
+      ]
+    },
+    {
+      "it": "works without a tip",
+      "variables": { "tip": "EUR/2 0" },
+      "expect.postings": [
+        { "source": "psp:card", "destination": "platform:fees", "amount": 150, "asset": "EUR/2" },
+        { "source": "psp:card", "destination": "restaurants:12:payable", "amount": 4850, "asset": "EUR/2" }
+      ]
+    }
+  ]
+}

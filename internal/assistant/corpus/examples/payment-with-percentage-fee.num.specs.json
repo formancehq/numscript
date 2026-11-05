@@ -1,0 +1,27 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": {
+    "amount": "USD/2 10000",
+    "customer": "users:42:wallet",
+    "merchant": "merchants:7:payable"
+  },
+  "testCases": [
+    {
+      "it": "takes 2.5% and gives the rest to the merchant",
+      "balances": [
+        { "account": "users:42:wallet", "asset": "USD/2", "amount": 15000 }
+      ],
+      "expect.postings": [
+        { "source": "users:42:wallet", "destination": "platform:fees", "amount": 250, "asset": "USD/2" },
+        { "source": "users:42:wallet", "destination": "merchants:7:payable", "amount": 9750, "asset": "USD/2" }
+      ]
+    },
+    {
+      "it": "fails when the wallet is short",
+      "balances": [
+        { "account": "users:42:wallet", "asset": "USD/2", "amount": 5000 }
+      ],
+      "expect.error.missingFunds": true
+    }
+  ]
+}

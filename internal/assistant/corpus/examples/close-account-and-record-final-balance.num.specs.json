@@ -1,0 +1,29 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": {
+    "wallet": "users:42:wallet"
+  },
+  "testCases": [
+    {
+      "it": "pays out the balance and records it",
+      "balances": [
+        { "account": "users:42:wallet", "asset": "USD/2", "amount": 12345 }
+      ],
+      "expect.postings": [
+        { "source": "users:42:wallet", "destination": "payouts:pending", "amount": 12345, "asset": "USD/2" }
+      ],
+      "expect.metadata": [
+        { "account": "users:42:wallet", "key": "final_balance", "value": "USD/2 12345" },
+        { "account": "users:42:wallet", "key": "status", "value": "closed" }
+      ]
+    },
+    {
+      "it": "closes an empty account without moving money",
+      "expect.postings": [],
+      "expect.metadata": [
+        { "account": "users:42:wallet", "key": "final_balance", "value": "USD/2 0" },
+        { "account": "users:42:wallet", "key": "status", "value": "closed" }
+      ]
+    }
+  ]
+}

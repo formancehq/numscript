@@ -1,0 +1,16 @@
+#![feature("experimental-scoped-function", "experimental-mid-script-function-call")]
+vars {
+  monetary $final_price
+  account $user
+  account $merchant
+}
+
+send $final_price (
+  source = scoped($user, "reserved")
+  destination = $merchant
+)
+
+send [USD/2 *] (
+  source = scoped($user, "reserved")
+  destination = $user
+)

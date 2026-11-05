@@ -1,0 +1,19 @@
+vars {
+  monetary $fare
+  account $rider
+  account $driver
+  string $ride_id
+}
+
+send $fare (
+  source = $rider
+  destination = {
+    20% to {
+      1/6 to @tax:vat
+      remaining to @platform:revenue
+    }
+    remaining to $driver
+  }
+)
+
+set_tx_meta("ride_id", $ride_id)

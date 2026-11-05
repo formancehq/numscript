@@ -1,0 +1,34 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": {
+    "amount": "USD/2 10000",
+    "fee": "USD/2 1500",
+    "merchant": "merchants:7:payable",
+    "dispute_id": "dp_77"
+  },
+  "testCases": [
+    {
+      "it": "debits the merchant for the amount and the fee",
+      "balances": [
+        { "account": "merchants:7:payable", "asset": "USD/2", "amount": 50000 }
+      ],
+      "expect.postings": [
+        { "source": "merchants:7:payable", "destination": "platform:fees:chargebacks", "amount": 1500, "asset": "USD/2" },
+        { "source": "merchants:7:payable", "destination": "psp:card", "amount": 10000, "asset": "USD/2" }
+      ]
+    },
+    {
+      "it": "lets the merchant go negative when its balance is short",
+      "balances": [
+        { "account": "merchants:7:payable", "asset": "USD/2", "amount": 5000 }
+      ],
+      "expect.postings": [
+        { "source": "merchants:7:payable", "destination": "platform:fees:chargebacks", "amount": 1500, "asset": "USD/2" },
+        { "source": "merchants:7:payable", "destination": "psp:card", "amount": 10000, "asset": "USD/2" }
+      ],
+      "expect.endBalances.include": [
+        { "account": "merchants:7:payable", "asset": "USD/2", "amount": -6500 }
+      ]
+    }
+  ]
+}

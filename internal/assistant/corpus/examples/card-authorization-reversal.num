@@ -1,0 +1,11 @@
+vars {
+  account $hold
+  account $wallet
+}
+
+send [USD/2 *] (
+  source = $hold
+  destination = $wallet
+)
+
+set_tx_meta("type", "authorization_reversal")

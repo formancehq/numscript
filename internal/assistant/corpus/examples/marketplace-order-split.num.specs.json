@@ -1,0 +1,32 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": {
+    "customer": "users:42:wallet",
+    "seller_1": "sellers:15:payable",
+    "items_1": "EUR/2 3000",
+    "seller_2": "sellers:16:payable",
+    "items_2": "EUR/2 7000",
+    "order_id": "ord_555"
+  },
+  "testCases": [
+    {
+      "it": "pays each seller minus 10% of their items",
+      "balances": [
+        { "account": "users:42:wallet", "asset": "EUR/2", "amount": 12000 }
+      ],
+      "expect.postings": [
+        { "source": "users:42:wallet", "destination": "platform:commissions", "amount": 300, "asset": "EUR/2" },
+        { "source": "users:42:wallet", "destination": "sellers:15:payable", "amount": 2700, "asset": "EUR/2" },
+        { "source": "users:42:wallet", "destination": "platform:commissions", "amount": 700, "asset": "EUR/2" },
+        { "source": "users:42:wallet", "destination": "sellers:16:payable", "amount": 6300, "asset": "EUR/2" }
+      ]
+    },
+    {
+      "it": "fails when the customer can't pay the whole basket",
+      "balances": [
+        { "account": "users:42:wallet", "asset": "EUR/2", "amount": 9999 }
+      ],
+      "expect.error.missingFunds": true
+    }
+  ]
+}

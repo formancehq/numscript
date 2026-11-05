@@ -1,0 +1,20 @@
+vars {
+  monetary $amount
+  asset $currency
+  account $hold
+  account $wallet
+  account $merchant
+}
+
+send [$currency *] (
+  source = $hold
+  destination = {
+    max $amount to {
+      2% to @platform:fees
+      remaining to $merchant
+    }
+    remaining to $wallet
+  }
+)
+
+set_tx_meta("type", "capture")

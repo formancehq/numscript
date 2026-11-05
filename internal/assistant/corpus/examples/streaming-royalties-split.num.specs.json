@@ -1,0 +1,28 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": {
+    "royalties": "USD/2 1000",
+    "member_a": "artists:11:royalties",
+    "member_b": "artists:12:royalties",
+    "member_c": "artists:13:royalties"
+  },
+  "balances": [
+    { "account": "royalties:incoming", "asset": "USD/2", "amount": 50000 }
+  ],
+  "testCases": [
+    {
+      "it": "gives 70% to the band in three shares and 30% to the label",
+      "expect.postings": [
+        { "source": "royalties:incoming", "destination": "artists:11:royalties", "amount": 234, "asset": "USD/2" },
+        { "source": "royalties:incoming", "destination": "artists:12:royalties", "amount": 233, "asset": "USD/2" },
+        { "source": "royalties:incoming", "destination": "artists:13:royalties", "amount": 233, "asset": "USD/2" },
+        { "source": "royalties:incoming", "destination": "label:revenue", "amount": 300, "asset": "USD/2" }
+      ]
+    },
+    {
+      "it": "fails when the incoming account doesn't hold the royalties",
+      "variables": { "royalties": "USD/2 60000" },
+      "expect.error.missingFunds": true
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": {
+    "amount": "EUR/2 50000",
+    "wallet": "users:42:wallet",
+    "bank_reference": "SEPA-2026-11-0042"
+  },
+  "testCases": [
+    {
+      "it": "credits the wallet from the bank account",
+      "expect.postings": [
+        { "source": "banks:main", "destination": "users:42:wallet", "amount": 50000, "asset": "EUR/2" }
+      ],
+      "expect.txMetadata": [
+        { "key": "type", "value": "deposit" },
+        { "key": "bank_reference", "value": "SEPA-2026-11-0042" }
+      ],
+      "expect.endBalances.include": [
+        { "account": "banks:main", "asset": "EUR/2", "amount": -50000 },
+        { "account": "users:42:wallet", "asset": "EUR/2", "amount": 50000 }
+      ]
+    }
+  ]
+}

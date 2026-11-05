@@ -1,0 +1,15 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": {
+    "amount": "EUR/2 2500",
+    "user_id": "1234"
+  },
+  "testCases": [
+    {
+      "it": "credits the wallet of the given user",
+      "expect.postings": [
+        { "source": "psp:stripe", "destination": "users:1234:wallet", "amount": 2500, "asset": "EUR/2" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+vars {
+  account $big_room
+  account $small_room
+  account $landlord
+}
+
+send [EUR/2 120000] (
+  source = {
+    60% from $big_room
+    remaining from $small_room
+  }
+  destination = $landlord
+)

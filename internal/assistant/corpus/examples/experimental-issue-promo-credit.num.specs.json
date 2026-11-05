@@ -1,0 +1,21 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": {
+    "user": "users:42:wallet"
+  },
+  "testCases": [
+    {
+      "it": "credits a PROMO balance next to the normal one",
+      "balances": [
+        { "account": "users:42:wallet", "asset": "USD/2", "amount": 5000 }
+      ],
+      "expect.postings": [
+        { "source": "platform:marketing", "destination": "users:42:wallet", "amount": 1000, "asset": "USD/2", "color": "PROMO" }
+      ],
+      "expect.endBalances.include": [
+        { "account": "users:42:wallet", "asset": "USD/2", "amount": 5000 },
+        { "account": "users:42:wallet", "asset": "USD/2", "amount": 1000, "color": "PROMO" }
+      ]
+    }
+  ]
+}

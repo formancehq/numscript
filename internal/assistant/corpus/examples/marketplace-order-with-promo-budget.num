@@ -1,0 +1,17 @@
+vars {
+  monetary $price
+  monetary $promo_cap
+  account $buyer
+  account $seller
+}
+
+send $price (
+  source = {
+    max $promo_cap from @marketing:launch_campaign
+    $buyer
+  }
+  destination = {
+    10% to @platform:commission
+    remaining to $seller
+  }
+)

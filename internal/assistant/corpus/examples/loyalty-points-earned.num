@@ -1,0 +1,14 @@
+vars {
+  account $member
+  asset $points_asset
+  number $base_points
+  number $bonus_points
+  number $total_points = $base_points + $bonus_points
+}
+
+send [$points_asset $total_points] (
+  source = @world
+  destination = $member
+)
+
+set_tx_meta("type", "points_earned")

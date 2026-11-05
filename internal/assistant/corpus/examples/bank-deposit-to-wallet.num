@@ -1,0 +1,13 @@
+vars {
+  monetary $amount
+  account $wallet
+  string $bank_reference
+}
+
+send $amount (
+  source = @banks:main allowing unbounded overdraft
+  destination = $wallet
+)
+
+set_tx_meta("type", "deposit")
+set_tx_meta("bank_reference", $bank_reference)

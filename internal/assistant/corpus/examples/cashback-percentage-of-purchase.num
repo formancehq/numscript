@@ -1,0 +1,16 @@
+vars {
+  monetary $purchase
+  account $wallet
+  string $purchase_id
+}
+
+send $purchase (
+  source = @platform:marketing:cashback allowing unbounded overdraft
+  destination = {
+    1.5% to $wallet
+    remaining kept
+  }
+)
+
+set_tx_meta("type", "cashback")
+set_tx_meta("purchase_id", $purchase_id)

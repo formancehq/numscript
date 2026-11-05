@@ -1,0 +1,34 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": { "sale": "sales:2026:118" },
+  "balances": [{ "account": "sales:2026:118", "asset": "USD/2", "amount": 100000 }],
+  "testCases": [
+    {
+      "it": "splits evenly",
+      "variables": { "amount": "USD/2 9000" },
+      "expect.movements": [
+        { "source": "sales:2026:118", "destination": "founders:ana", "amount": 3000, "asset": "USD/2" },
+        { "source": "sales:2026:118", "destination": "founders:ben", "amount": 3000, "asset": "USD/2" },
+        { "source": "sales:2026:118", "destination": "founders:chloe", "amount": 3000, "asset": "USD/2" }
+      ]
+    },
+    {
+      "it": "gives one extra cent to Ana",
+      "variables": { "amount": "USD/2 100" },
+      "expect.movements": [
+        { "source": "sales:2026:118", "destination": "founders:ana", "amount": 34, "asset": "USD/2" },
+        { "source": "sales:2026:118", "destination": "founders:ben", "amount": 33, "asset": "USD/2" },
+        { "source": "sales:2026:118", "destination": "founders:chloe", "amount": 33, "asset": "USD/2" }
+      ]
+    },
+    {
+      "it": "gives two extra cents to Ana and Ben",
+      "variables": { "amount": "USD/2 101" },
+      "expect.movements": [
+        { "source": "sales:2026:118", "destination": "founders:ana", "amount": 34, "asset": "USD/2" },
+        { "source": "sales:2026:118", "destination": "founders:ben", "amount": 34, "asset": "USD/2" },
+        { "source": "sales:2026:118", "destination": "founders:chloe", "amount": 33, "asset": "USD/2" }
+      ]
+    }
+  ]
+}

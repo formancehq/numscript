@@ -1,0 +1,24 @@
+vars {
+  monetary $gross
+  monetary $withholding
+  portion $savings_rate
+  account $employee_wallet
+  account $employee_savings
+  monetary $net = $gross - $withholding
+}
+
+send $gross (
+  source = @company:payroll
+  destination = {
+    max $withholding to @company:tax_withholding
+    remaining to $employee_wallet
+  }
+)
+
+send $net (
+  source = $employee_wallet
+  destination = {
+    $savings_rate to $employee_savings
+    remaining kept
+  }
+)

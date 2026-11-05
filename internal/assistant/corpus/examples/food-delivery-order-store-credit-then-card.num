@@ -1,0 +1,24 @@
+vars {
+  monetary $total
+  monetary $delivery_fee
+  account $store_credit
+  account $courier
+  account $restaurant
+  string $order_id
+}
+
+send $total (
+  source = {
+    $store_credit
+    @psp:card_payments allowing unbounded overdraft
+  }
+  destination = {
+    max $delivery_fee to $courier
+    remaining to {
+      15% to @platform:commission
+      remaining to $restaurant
+    }
+  }
+)
+
+set_tx_meta("order_id", $order_id)

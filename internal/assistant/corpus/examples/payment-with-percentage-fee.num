@@ -1,0 +1,13 @@
+vars {
+  monetary $amount
+  account $customer
+  account $merchant
+}
+
+send $amount (
+  source = $customer
+  destination = {
+    2.5% to @platform:fees
+    remaining to $merchant
+  }
+)

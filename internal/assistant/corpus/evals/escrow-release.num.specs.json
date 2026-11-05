@@ -1,0 +1,19 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": { "order": "orders:9001" },
+  "metadata": [{ "account": "orders:9001", "key": "seller", "value": "sellers:77" }],
+  "testCases": [
+    {
+      "it": "releases the whole order balance",
+      "balances": [{ "account": "orders:9001", "asset": "USD/2", "amount": 20000 }],
+      "expect.movements": [
+        { "source": "orders:9001", "destination": "platform:fees", "amount": 1000, "asset": "USD/2" },
+        { "source": "orders:9001", "destination": "sellers:77", "amount": 19000, "asset": "USD/2" }
+      ]
+    },
+    {
+      "it": "does nothing on an empty order",
+      "expect.movements": []
+    }
+  ]
+}

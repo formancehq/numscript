@@ -1,0 +1,20 @@
+vars {
+  monetary $price
+  account $promo
+  account $wallet
+  account $credit_line
+  monetary $credit_limit
+  string $plan
+}
+
+send $price (
+  source = {
+    $promo
+    $wallet
+    $credit_line allowing overdraft up to $credit_limit
+  }
+  destination = @platform:revenue:subscriptions
+)
+
+set_tx_meta("type", "subscription")
+set_tx_meta("plan", $plan)

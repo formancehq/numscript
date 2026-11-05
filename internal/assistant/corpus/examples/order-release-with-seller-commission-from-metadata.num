@@ -1,0 +1,15 @@
+vars {
+  account $order
+  account $seller = meta($order, "seller")
+  portion $commission = meta($seller, "commission")
+}
+
+send [EUR/2 *] (
+  source = $order
+  destination = {
+    $commission to @platform:commission
+    remaining to $seller
+  }
+)
+
+set_tx_meta("seller", $seller)

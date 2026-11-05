@@ -1,0 +1,30 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": {
+    "amount": "USD/2 4000",
+    "merchant": "merchants:7:payable",
+    "customer": "users:42:wallet",
+    "payment_id": "pay_789"
+  },
+  "testCases": [
+    {
+      "it": "refunds 2.5% from fees and the rest from the merchant",
+      "balances": [
+        { "account": "platform:fees", "asset": "USD/2", "amount": 100000 },
+        { "account": "merchants:7:payable", "asset": "USD/2", "amount": 20000 }
+      ],
+      "expect.postings": [
+        { "source": "platform:fees", "destination": "users:42:wallet", "amount": 100, "asset": "USD/2" },
+        { "source": "merchants:7:payable", "destination": "users:42:wallet", "amount": 3900, "asset": "USD/2" }
+      ]
+    },
+    {
+      "it": "fails when the merchant can't cover its share, even if fees could",
+      "balances": [
+        { "account": "platform:fees", "asset": "USD/2", "amount": 100000 },
+        { "account": "merchants:7:payable", "asset": "USD/2", "amount": 1000 }
+      ],
+      "expect.error.missingFunds": true
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+vars {
+  monetary $amount
+  monetary $fee_cap
+  account $customer
+  account $merchant
+}
+
+send $amount (
+  source = $customer
+  destination = {
+    2% to {
+      max $fee_cap to @platform:fees
+      remaining to $merchant
+    }
+    remaining to $merchant
+  }
+)

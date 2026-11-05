@@ -1,0 +1,19 @@
+vars {
+  account $pool
+  account $first
+  account $second
+  account $third
+  number $rake_pct
+}
+
+send [USD/2 *] (
+  source = $pool
+  destination = {
+    $rake_pct / 100 kept
+    remaining to {
+      50% to $first
+      30% to $second
+      remaining to $third
+    }
+  }
+)

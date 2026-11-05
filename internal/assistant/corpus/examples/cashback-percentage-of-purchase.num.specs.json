@@ -1,0 +1,26 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": {
+    "purchase": "USD/2 8000",
+    "wallet": "users:42:wallet",
+    "purchase_id": "pur_314"
+  },
+  "testCases": [
+    {
+      "it": "credits 1.5% of the purchase",
+      "expect.postings": [
+        { "source": "platform:marketing:cashback", "destination": "users:42:wallet", "amount": 120, "asset": "USD/2" }
+      ],
+      "expect.endBalances.include": [
+        { "account": "platform:marketing:cashback", "asset": "USD/2", "amount": -120 }
+      ]
+    },
+    {
+      "it": "gives the rounding leftover to the cashback",
+      "variables": { "purchase": "USD/2 1999" },
+      "expect.postings": [
+        { "source": "platform:marketing:cashback", "destination": "users:42:wallet", "amount": 30, "asset": "USD/2" }
+      ]
+    }
+  ]
+}

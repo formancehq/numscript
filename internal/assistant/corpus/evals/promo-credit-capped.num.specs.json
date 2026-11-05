@@ -1,0 +1,36 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": { "amount": "USD/2 4000", "promo": "users:12:promo", "wallet": "users:12:wallet", "merchant": "merchants:7" },
+  "testCases": [
+    {
+      "it": "uses at most 10 USD of promo",
+      "balances": [
+        { "account": "users:12:promo", "asset": "USD/2", "amount": 5000 },
+        { "account": "users:12:wallet", "asset": "USD/2", "amount": 10000 }
+      ],
+      "expect.movements": [
+        { "source": "users:12:promo", "destination": "merchants:7", "amount": 1000, "asset": "USD/2" },
+        { "source": "users:12:wallet", "destination": "merchants:7", "amount": 3000, "asset": "USD/2" }
+      ]
+    },
+    {
+      "it": "uses all the promo when there's less than 10 USD",
+      "balances": [
+        { "account": "users:12:promo", "asset": "USD/2", "amount": 500 },
+        { "account": "users:12:wallet", "asset": "USD/2", "amount": 10000 }
+      ],
+      "expect.movements": [
+        { "source": "users:12:promo", "destination": "merchants:7", "amount": 500, "asset": "USD/2" },
+        { "source": "users:12:wallet", "destination": "merchants:7", "amount": 3500, "asset": "USD/2" }
+      ]
+    },
+    {
+      "it": "fails when promo + wallet aren't enough",
+      "balances": [
+        { "account": "users:12:promo", "asset": "USD/2", "amount": 5000 },
+        { "account": "users:12:wallet", "asset": "USD/2", "amount": 2999 }
+      ],
+      "expect.error.missingFunds": true
+    }
+  ]
+}

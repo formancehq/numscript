@@ -1,0 +1,38 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": {
+    "amount": "300000",
+    "credit": "users:42:credit",
+    "wallet": "users:42:wallet"
+  },
+  "testCases": [
+    {
+      "it": "repays the debt and credits the rest",
+      "balances": [
+        { "account": "users:42:credit", "asset": "USD/2", "amount": -45000 }
+      ],
+      "expect.postings": [
+        { "source": "bank", "destination": "users:42:credit", "amount": 45000, "asset": "USD/2" },
+        { "source": "bank", "destination": "users:42:wallet", "amount": 255000, "asset": "USD/2" }
+      ]
+    },
+    {
+      "it": "credits everything when there is no debt",
+      "balances": [
+        { "account": "users:42:credit", "asset": "USD/2", "amount": 0 }
+      ],
+      "expect.postings": [
+        { "source": "bank", "destination": "users:42:wallet", "amount": 300000, "asset": "USD/2" }
+      ]
+    },
+    {
+      "it": "uses the whole deposit when the debt is larger",
+      "balances": [
+        { "account": "users:42:credit", "asset": "USD/2", "amount": -500000 }
+      ],
+      "expect.postings": [
+        { "source": "bank", "destination": "users:42:credit", "amount": 300000, "asset": "USD/2" }
+      ]
+    }
+  ]
+}

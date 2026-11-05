@@ -1,0 +1,44 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": {
+    "gross": "EUR/2 300000",
+    "withholding": "EUR/2 60000",
+    "savings_rate": "10%",
+    "employee_wallet": "employees:7:wallet",
+    "employee_savings": "employees:7:savings"
+  },
+  "testCases": [
+    {
+      "it": "pays tax and net salary, then moves 10% of the net to savings",
+      "balances": [
+        { "account": "company:payroll", "asset": "EUR/2", "amount": 1000000 }
+      ],
+      "expect.postings": [
+        { "source": "company:payroll", "destination": "company:tax_withholding", "amount": 60000, "asset": "EUR/2" },
+        { "source": "company:payroll", "destination": "employees:7:wallet", "amount": 240000, "asset": "EUR/2" },
+        { "source": "employees:7:wallet", "destination": "employees:7:savings", "amount": 24000, "asset": "EUR/2" }
+      ],
+      "expect.endBalances.include": [
+        { "account": "employees:7:wallet", "asset": "EUR/2", "amount": 216000 }
+      ]
+    },
+    {
+      "it": "moves nothing to savings when the employee didn't opt in",
+      "variables": { "savings_rate": "0%" },
+      "balances": [
+        { "account": "company:payroll", "asset": "EUR/2", "amount": 1000000 }
+      ],
+      "expect.postings": [
+        { "source": "company:payroll", "destination": "company:tax_withholding", "amount": 60000, "asset": "EUR/2" },
+        { "source": "company:payroll", "destination": "employees:7:wallet", "amount": 240000, "asset": "EUR/2" }
+      ]
+    },
+    {
+      "it": "fails when the payroll account can't cover the gross salary",
+      "balances": [
+        { "account": "company:payroll", "asset": "EUR/2", "amount": 200000 }
+      ],
+      "expect.error.missingFunds": true
+    }
+  ]
+}

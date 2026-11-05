@@ -1,0 +1,38 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "variables": {
+    "sell": "EUR/2 10000",
+    "buy": "USD/2 10850",
+    "wallet": "users:42:wallet",
+    "rate": "1.085"
+  },
+  "testCases": [
+    {
+      "it": "swaps euros for dollars through the desk",
+      "balances": [
+        { "account": "users:42:wallet", "asset": "EUR/2", "amount": 25000 },
+        { "account": "fx:desk", "asset": "USD/2", "amount": 1000000 }
+      ],
+      "expect.postings": [
+        { "source": "users:42:wallet", "destination": "fx:desk", "amount": 10000, "asset": "EUR/2" },
+        { "source": "fx:desk", "destination": "users:42:wallet", "amount": 10850, "asset": "USD/2" }
+      ],
+      "expect.endBalances.include": [
+        { "account": "users:42:wallet", "asset": "EUR/2", "amount": 15000 },
+        { "account": "users:42:wallet", "asset": "USD/2", "amount": 10850 }
+      ],
+      "expect.txMetadata": [
+        { "key": "type", "value": "fx" },
+        { "key": "rate", "value": "1.085" }
+      ]
+    },
+    {
+      "it": "fails entirely when the desk is out of dollars",
+      "balances": [
+        { "account": "users:42:wallet", "asset": "EUR/2", "amount": 25000 },
+        { "account": "fx:desk", "asset": "USD/2", "amount": 5000 }
+      ],
+      "expect.error.missingFunds": true
+    }
+  ]
+}
