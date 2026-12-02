@@ -131,7 +131,7 @@ Error: example.num.specs.json
 [31m
 Error: example.num:1:1
 
-[0mtoken recognition error at: '!'
+[0mextraneous input '!' expecting {<EOF>, 'vars', 'send', 'overdraft', 'save', '#!', IDENTIFIER}
 
 [31m
 Error: example.num:1:5

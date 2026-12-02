@@ -102,6 +102,7 @@ const (
 	Op_MetaStr     Opcode = 0x22
 	Op_MetaInt     Opcode = 0x23
 	Op_MetaPortion Opcode = 0x24
+	Op_MetaBool    Opcode = 0x26
 
 	// as above, but a monetary needs two destinations, so the amount's goes in an
 	// ext word: A = dest asset (str reg), ext.A = dest amount (int reg), ext.B =

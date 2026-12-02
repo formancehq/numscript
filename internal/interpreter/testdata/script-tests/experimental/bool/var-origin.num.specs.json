@@ -1,0 +1,30 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "featureFlags": ["experimental-bool"],
+  "testCases": [
+    {
+      "it": "reads a bool from metadata and from a var origin expression",
+      "variables": { "a": "alice", "b": "alice" },
+      "metadata": [
+        { "account": "config", "key": "enabled", "value": "true" }
+      ],
+      "expect.metadata": [
+        { "account": "alice", "key": "both", "value": "true" },
+        { "account": "alice", "key": "enabled", "value": "true" },
+        { "account": "alice", "key": "same", "value": "true" }
+      ]
+    },
+    {
+      "it": "is false when the accounts differ or the flag is off",
+      "variables": { "a": "alice", "b": "bob" },
+      "metadata": [
+        { "account": "config", "key": "enabled", "value": "false" }
+      ],
+      "expect.metadata": [
+        { "account": "alice", "key": "both", "value": "false" },
+        { "account": "alice", "key": "enabled", "value": "false" },
+        { "account": "alice", "key": "same", "value": "false" }
+      ]
+    }
+  ]
+}

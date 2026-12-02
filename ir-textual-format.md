@@ -125,7 +125,7 @@ Types are the register types of each operand; `?` marks an optional labeled argu
 | `$d = load_var<int>(0)` | `int`; the index is a literal in `0..65535` |
 | `$d = load_var<str>(1)` | `str` |
 
-`true` and `false` are constants like the other two, but they need no pool entry: the value is in the opcode (`CONST_TRUE` / `CONST_FALSE`). They are only ever the right-hand side of a const assignment — no instruction takes a bool *operand*, so `set_current_asset(true)` doesn't parse. There is no `load_var<bool>` either: numscript has no bool of its own, so a bool register can only come from an instruction inside the program.
+`true` and `false` are constants like the other two, but they need no pool entry: the value is in the opcode (`CONST_TRUE` / `CONST_FALSE`). They are only ever the right-hand side of a const assignment — no instruction takes a bool *operand*, so `set_current_asset(true)` doesn't parse. There is no `load_var<bool>` either: a numscript `bool` var is encoded as an int (1 for true, 0 for false) and read back as `not(is_zero(load_var<int>(i)))`.
 
 `load_var` reads from the encoded `vm.Vars` pool at that index. There is no `load_var<portion>` / `load_var<monetary>`: composite vars are encoded as their int/str components. A monetary var is two `load_var`s — `load_var<str>` for the asset, `load_var<int>` for the amount — and that pair *is* the value.
 
@@ -212,6 +212,7 @@ a != b   ->   $t = eq_int($a, $b)  ;  not($t)
 | `$d = meta<str>($account, $key, scope: $s)` | `(str, str) -> str` |
 | `$d = meta<int>($account, $key, scope: $s)` | `(str, str) -> int` |
 | `$d = meta<portion>($account, $key, scope: $s)` | `(str, str) -> portion` |
+| `$d = meta<bool>($account, $key, scope: $s)` | `(str, str) -> bool` |
 | `[$asset, $amt] = meta_monetary($account, $key, scope: $s)` | `(str, str) -> (str, int)` |
 
 `meta_monetary` is not `meta<monetary>`: one store read yields both halves, so it is the only instruction that writes a **dest list**, and its list must be exactly two registers (asset then amount).

@@ -1,0 +1,10 @@
+vars {
+  account $a
+  account $b
+  bool $same = $a == $b
+  bool $enabled = meta(@config, "enabled")
+}
+
+set_account_meta($a, "same", $same)
+set_account_meta($a, "enabled", $enabled)
+set_account_meta($a, "both", $same && $enabled)
