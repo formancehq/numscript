@@ -154,6 +154,7 @@ func instrWords(op byte) int {
 		Op_MetaStr,
 		Op_MetaInt,
 		Op_MetaPortion,
+		Op_MetaBool,
 		Op_MetaMonetary,
 		Op_Balance:
 		return 2
@@ -518,6 +519,11 @@ func decodeInstr(instr, ext Instruction) (decoded, error) {
 		read(bankStr, instr.C)
 		readOpt(bankStr, ext.A)
 		write(bankPortion, instr.A)
+	case Op_MetaBool:
+		read(bankStr, instr.B)
+		read(bankStr, instr.C)
+		readOpt(bankStr, ext.A)
+		write(bankBool, instr.A)
 	case Op_MetaMonetary:
 		read(bankStr, instr.B)
 		read(bankStr, instr.C)

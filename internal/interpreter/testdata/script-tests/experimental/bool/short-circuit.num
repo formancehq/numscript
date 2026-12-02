@@ -1,0 +1,9 @@
+vars {
+  bool $t
+  bool $f
+  number $zero
+}
+
+// the right operands divide by zero: they must not be evaluated
+set_tx_meta("and", $f && 1/$zero == 1/2)
+set_tx_meta("or", $t || 1/$zero == 1/2)

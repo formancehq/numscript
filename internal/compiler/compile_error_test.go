@@ -138,6 +138,21 @@ func TestFeatureFlagGating(t *testing.T) {
 			src:  `send [C 10] (source = @a \ "RED" destination = @d)`,
 		},
 		{
+			name: "bool var",
+			flag: flags.ExperimentalBool,
+			src:  `vars { bool $b }`,
+		},
+		{
+			name: "==",
+			flag: flags.ExperimentalBool,
+			src:  `vars { number $n } set_tx_meta("k", $n == 1)`,
+		},
+		{
+			name: "||",
+			flag: flags.ExperimentalBool,
+			src:  `vars { number $n } set_tx_meta("k", !($n == 1) || $n != 2)`,
+		},
+		{
 			name: "asset scaling",
 			flag: flags.AssetScaling,
 			src: `send [C 10] (
@@ -240,4 +255,18 @@ func TestCompilerErrorMessages(t *testing.T) {
 			require.Contains(t, err.Error(), tc.msg)
 		})
 	}
+}
+
+func TestE2E_RejectsEqOfDifferentTypes(t *testing.T) {
+	parsed := parser.Parse(`
+		#![feature("experimental-bool")]
+		vars { number $n string $s }
+		set_tx_meta("k", $n == $s)
+	`)
+	require.Empty(t, parsed.Errors)
+	_, cErr := compileProgramToIR(parsed.Value, nil)
+	require.Equal(t, TypeError{
+		Range: parser.RangeOfIndexed(parsed.Source, "$s", 1),
+		Kind:  typecheck.TypeMismatch{Expected: typecheck.TypeNumber, Got: typecheck.TypeString},
+	}, cErr)
 }

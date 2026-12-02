@@ -89,6 +89,12 @@ func parseVar(type_ string, rawValue string, r parser.Range) (Value, Interpreter
 		return MonetaryInt(*n), nil
 	case analysis.TypeString:
 		return String(rawValue), nil
+	case analysis.TypeBool:
+		b, ok := funds.ParseBool(rawValue)
+		if !ok {
+			return nil, InvalidBoolLiteral{Source: rawValue}
+		}
+		return Bool(b), nil
 	default:
 		return nil, InvalidTypeErr{Name: type_, Range: r}
 	}

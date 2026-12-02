@@ -95,3 +95,26 @@ func TestBadArityStillChecksSurplusArgs(t *testing.T) {
 		typecheck.UnboundVariable{Name: "missing", Type: typecheck.TypeAny},
 	}, kinds(res))
 }
+
+func TestBoolOperators(t *testing.T) {
+	res := check(t, `vars {
+		number $n
+		monetary $m
+		bool $b = $n == 1 && !($m != [USD 1]) || $b
+	}`)
+	require.Empty(t, res.Errors)
+	require.Equal(t, typecheck.TypeBool, res.VarTypes["b"])
+}
+
+func TestEqOperandsMustHaveSameType(t *testing.T) {
+	res := check(t, `vars { number $n string $s bool $b = $n == $s }`)
+	require.Equal(t, []typecheck.ErrorKind{typecheck.TypeMismatch{Expected: typecheck.TypeNumber, Got: typecheck.TypeString}}, kinds(res))
+}
+
+func TestLogicOperandsMustBeBool(t *testing.T) {
+	res := check(t, `vars { number $n bool $b = !$n || $n }`)
+	require.Equal(t, []typecheck.ErrorKind{
+		typecheck.TypeMismatch{Expected: typecheck.TypeBool, Got: typecheck.TypeNumber},
+		typecheck.TypeMismatch{Expected: typecheck.TypeBool, Got: typecheck.TypeNumber},
+	}, kinds(res))
+}
