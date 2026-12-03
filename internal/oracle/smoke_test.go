@@ -358,9 +358,8 @@ send [COIN 250] (
 	requirePosting(t, m.Postings[0], "acc0", "acc1", "COIN", 250)
 }
 
-// The same floor from the other side of zero: a save of nothing on a negative
-// balance raises it to zero. Ledger leaves -50 and moves 50; here 100.
-func TestOracleSaveOnNegativeBalanceFloorsAtZero(t *testing.T) {
+// Saving cannot forgive existing debt or replenish used overdraft.
+func TestOracleSaveOnNegativeBalancePreservesDebt(t *testing.T) {
 	store := vm.StaticStore{
 		"acc0": {
 			Account:  vm.Account{Address: "acc0"},
@@ -377,5 +376,5 @@ send [COIN *] (
 	require.NoError(t, err)
 
 	require.Len(t, m.Postings, 1)
-	requirePosting(t, m.Postings[0], "acc0", "acc1", "COIN", 100)
+	requirePosting(t, m.Postings[0], "acc0", "acc1", "COIN", 50)
 }

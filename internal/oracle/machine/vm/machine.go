@@ -452,11 +452,11 @@ func (m *Machine) tick() (bool, error) {
 					"tried to save a negative amount: [%s %s]", string(v.Asset), v.Amount)
 			}
 			if balances, ok := m.Balances[a]; ok {
-				if balance, ok := balances[v.Asset]; ok {
+				if balance, ok := balances[v.Asset]; ok && balance.ToBigInt().Sign() > 0 {
 					// DIVERGES FROM LEDGER: ledger stores balance - amount as-is, so a save
 					// past the balance leaves it negative and eats into a later overdraft.
-					// Floored at zero here, matching numscript's runSaveStatement, including
-					// a negative balance being raised to zero. See DIVERGENCES.md #3.
+					// Reserve only positive funds and leave existing debt untouched,
+					// matching numscript. See DIVERGENCES.md #3.
 					saved := balance.Sub(v.Amount)
 					if saved.Ltz() {
 						saved = machine.Zero
