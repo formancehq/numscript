@@ -196,3 +196,39 @@ send $amt (
 	require.True(t, env.Ok)
 	require.Equal(t, map[string]string{"amt": "monetary", "dest": "account"}, env.Variables)
 }
+
+func TestNeededVariablesWithNoVariablesKeepsEmptyObject(t *testing.T) {
+	out := wasmbinding.NeededVariables(`send [COIN 10] (
+	source = @world
+	destination = @dest
+)`)
+
+	require.JSONEq(t, `{"ok":true,"variables":{}}`, string(out))
+}
+
+func TestRunRejectsFractionBelowFloatPrecision(t *testing.T) {
+	out := wasmbinding.Run([]byte(`{
+		"script": "send [COIN 1] (\n source = @alice\n destination = @dest\n)",
+		"balances": { "alice": { "COIN": 1.` + strings.Repeat("0", 100) + `1 } }
+	}`))
+
+	var env runEnvelope
+	require.NoError(t, json.Unmarshal(out, &env))
+	require.False(t, env.Ok)
+	require.Contains(t, env.Error, "invalid balance amount")
+}
+
+func TestRunAcceptsScientificNotationBeyond256Bits(t *testing.T) {
+	// 123456789 * 10^100 needs more than 256 significant bits.
+	expected := "123456789" + strings.Repeat("0", 100)
+	out := wasmbinding.Run([]byte(`{
+		"script": "send [COIN ` + expected + `] (\n source = @alice\n destination = @dest\n)",
+		"balances": { "alice": { "COIN": 1.23456789e108 } }
+	}`))
+
+	var env runEnvelope
+	require.NoError(t, json.Unmarshal(out, &env))
+	require.True(t, env.Ok, "unexpected error: %s", env.Error)
+	require.Len(t, env.Value.Postings, 1)
+	require.Equal(t, expected, env.Value.Postings[0].Amount.String())
+}

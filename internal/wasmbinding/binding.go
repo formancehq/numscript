@@ -192,25 +192,19 @@ func toBalances(nested map[string]map[string]json.Number) (numscript.Balances, e
 	return balances, nil
 }
 
-// parseIntAmount parses an integer balance amount. Plain base-10 integers are
-// taken exactly. A JS number can also reach us in scientific notation (e.g.
-// "1e+21" for a large integer that overflowed float64's exact range), so we fall
-// back to high-precision float parsing and accept it only when it is exactly
-// integral — genuine fractional amounts like "10.5" are still rejected.
+// parseIntAmount parses an integer balance amount. A JS number can reach us in
+// scientific notation (e.g. "1e+21"), so the string is parsed as an exact
+// rational and accepted only when it has no fractional part.
 func parseIntAmount(s string) (*big.Int, bool) {
 	if n, ok := new(big.Int).SetString(s, 10); ok {
 		return n, true
 	}
 
-	f, _, err := big.ParseFloat(s, 10, 256, big.ToNearestEven)
-	if err != nil {
+	r, ok := new(big.Rat).SetString(s)
+	if !ok || !r.IsInt() {
 		return nil, false
 	}
-	n, acc := f.Int(nil)
-	if acc != big.Exact {
-		return nil, false
-	}
-	return n, true
+	return new(big.Int).Set(r.Num()), true
 }
 
 // toAccountsMetadata flattens the nested {account: {key: value}} object into the
@@ -233,7 +227,7 @@ func toAccountsMetadata(nested map[string]map[string]string) numscript.AccountsM
 
 type neededVarsEnvelope struct {
 	Ok        bool              `json:"ok"`
-	Variables map[string]string `json:"variables,omitempty"`
+	Variables map[string]string `json:"variables,omitzero"`
 	Error     string            `json:"error,omitempty"`
 }
 
