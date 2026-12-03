@@ -152,8 +152,11 @@ func RunProgram(
 		CurrentBalanceQuery: BalanceQuery{},
 	}
 
-	// preload balances before executing the script
+	// Batch statements whose sent values are independent of running balances.
 	for _, statement := range program.Statements {
+		if deferBalanceQuery(statement) {
+			continue
+		}
 		err := st.findBalancesQueriesInStatement(statement)
 		if err != nil {
 			return nil, err
@@ -166,6 +169,14 @@ func RunProgram(
 	}
 
 	for _, statement := range program.Statements {
+		if deferBalanceQuery(statement) {
+			if err := st.findBalancesQueriesInStatement(statement); err != nil {
+				return nil, err
+			}
+			if err := st.runBalancesQuery(); err != nil {
+				return nil, QueryBalanceError{WrappedError: err}
+			}
+		}
 		err := st.runStatement(statement)
 		if err != nil {
 			return nil, err
