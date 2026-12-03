@@ -426,9 +426,10 @@ func (s *RunState) ForcePosting(src, srcScope, dst, dstScope, asset, color strin
 }
 
 // Save implements the numscript `save` statement: it protects funds from being
-// pulled later by reducing the (account, asset, color) balance, floored at zero.
+// pulled later by reducing the positive (account, asset, color) balance, floored
+// at zero. Existing debt is left unchanged: saving cannot restore overdraft.
 //
-//	amount != nil -> balance = max(0, balance - amount)   (PRE: amount >= 0)
+//	amount != nil -> positive balance = max(0, balance - amount) (PRE: amount >= 0)
 //	amount == nil -> "save all": a positive balance becomes 0; a negative
 //	                 balance is left unchanged (= min(balance, 0))
 func (s *RunState) Save(account, scope, asset, color string, amount *big.Int) error {
@@ -436,10 +437,10 @@ func (s *RunState) Save(account, scope, asset, color string, amount *big.Int) er
 	if err != nil {
 		return err
 	}
+	if cur.Sign() <= 0 {
+		return nil // there are no positive funds to reserve
+	}
 	if amount == nil {
-		if cur.Sign() <= 0 {
-			return nil // negative/zero balance left unchanged
-		}
 		cur.SetInt64(0) // floor positive to zero
 		return nil
 	}
