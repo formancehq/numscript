@@ -1,0 +1,28 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "featureFlags": ["experimental-mid-script-function-call"],
+  "testCases": [
+    {
+      "it": "repays a negative starting balance before sweeping the remaining funds",
+      "balances": [{ "account": "alice", "asset": "USD", "amount": -50 }],
+      "expect.postings": [
+        { "source": "world", "destination": "alice", "asset": "USD", "amount": 100 },
+        { "source": "alice", "destination": "bob", "asset": "USD", "amount": 50 }
+      ],
+      "expect.endBalances.include": [
+        { "account": "alice", "asset": "USD", "amount": 0 },
+        { "account": "bob", "asset": "USD", "amount": 50 }
+      ]
+    },
+    {
+      "it": "sweeps nothing when the deposit exactly repays the debt",
+      "balances": [{ "account": "alice", "asset": "USD", "amount": -100 }],
+      "expect.postings": [
+        { "source": "world", "destination": "alice", "asset": "USD", "amount": 100 }
+      ],
+      "expect.endBalances.include": [
+        { "account": "alice", "asset": "USD", "amount": 0 }
+      ]
+    }
+  ]
+}
