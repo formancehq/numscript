@@ -75,6 +75,10 @@ type runEnvelope struct {
 			Key     string `json:"key"`
 			Value   string `json:"value"`
 		} `json:"accountsMeta"`
+		DeletedAccountsMeta []struct {
+			Account string `json:"account"`
+			Key     string `json:"key"`
+		} `json:"deletedAccountsMeta"`
 	} `json:"value"`
 	Error string `json:"error"`
 }
@@ -103,6 +107,7 @@ func TestRunSimpleSendFromWorld(t *testing.T) {
 	// Non-nil JSON containers so the UI never sees `null`.
 	require.NotNil(t, env.Value.TxMeta)
 	require.NotNil(t, env.Value.AccountsMeta)
+	require.NotNil(t, env.Value.DeletedAccountsMeta)
 }
 
 func TestRunPreservesLargeIntegerPrecision(t *testing.T) {
@@ -231,4 +236,22 @@ func TestRunAcceptsScientificNotationBeyond256Bits(t *testing.T) {
 	require.True(t, env.Ok, "unexpected error: %s", env.Error)
 	require.Len(t, env.Value.Postings, 1)
 	require.Equal(t, expected, env.Value.Postings[0].Amount.String())
+}
+
+func TestRunReportsDeletedAccountMetadata(t *testing.T) {
+	out := wasmbinding.Run([]byte(`{
+		"script": "delete_account_metadata(@acc, \"k\")",
+		"variables": {},
+		"balances": {},
+		"metadata": { "acc": { "k": "v" } },
+		"featureFlags": ["experimental-delete-account-metadata"]
+	}`))
+
+	var env runEnvelope
+	require.NoError(t, json.Unmarshal(out, &env))
+	require.True(t, env.Ok, "unexpected error: %s", env.Error)
+	require.Len(t, env.Value.DeletedAccountsMeta, 1)
+	require.Equal(t, "acc", env.Value.DeletedAccountsMeta[0].Account)
+	require.Equal(t, "k", env.Value.DeletedAccountsMeta[0].Key)
+	require.Empty(t, env.Value.AccountsMeta)
 }

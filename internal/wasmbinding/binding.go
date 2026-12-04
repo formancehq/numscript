@@ -95,9 +95,10 @@ type runInput struct {
 // the slices/maps are guaranteed non-nil so the JSON never contains `null`
 // where the UI expects an array/object.
 type runValue struct {
-	Postings     []numscript.Posting           `json:"postings"`
-	TxMeta       map[string]string             `json:"txMeta"`
-	AccountsMeta numscript.SetAccountsMetadata `json:"accountsMeta"`
+	Postings            []numscript.Posting               `json:"postings"`
+	TxMeta              map[string]string                 `json:"txMeta"`
+	AccountsMeta        numscript.SetAccountsMetadata     `json:"accountsMeta"`
+	DeletedAccountsMeta numscript.DeletedAccountsMetadata `json:"deletedAccountsMeta"`
 }
 
 type runEnvelope struct {
@@ -109,7 +110,7 @@ type runEnvelope struct {
 // Run parses and executes the given script against an in-memory store built
 // entirely from the input (no network). It returns a JSON envelope:
 //
-//	{ "ok": true,  "value": { "postings", "txMeta", "accountsMeta" } }
+//	{ "ok": true,  "value": { "postings", "txMeta", "accountsMeta", "deletedAccountsMeta" } }
 //	{ "ok": false, "error": "<message>\n<annotated source>" }
 func Run(inputJSON []byte) (out []byte) {
 	defer func() {
@@ -154,9 +155,10 @@ func Run(inputJSON []byte) (out []byte) {
 	}
 
 	value := &runValue{
-		Postings:     result.Postings,
-		TxMeta:       result.Metadata,
-		AccountsMeta: result.AccountsMetadata,
+		Postings:            result.Postings,
+		TxMeta:              result.Metadata,
+		AccountsMeta:        result.AccountsMetadata,
+		DeletedAccountsMeta: result.DeletedAccountsMetadata,
 	}
 	if value.Postings == nil {
 		value.Postings = []numscript.Posting{}
@@ -166,6 +168,9 @@ func Run(inputJSON []byte) (out []byte) {
 	}
 	if value.AccountsMeta == nil {
 		value.AccountsMeta = numscript.SetAccountsMetadata{}
+	}
+	if value.DeletedAccountsMeta == nil {
+		value.DeletedAccountsMeta = numscript.DeletedAccountsMetadata{}
 	}
 
 	return mustMarshal(runEnvelope{Ok: true, Value: value})
