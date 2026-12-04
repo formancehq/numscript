@@ -1,0 +1,11 @@
+vars {
+  number $reserved
+}
+
+// Reserving funds must not forgive an existing debt or reset overdraft usage.
+save [USD $reserved] from @alice
+
+send [USD 30] (
+  source = @alice allowing overdraft up to [USD 100]
+  destination = @bob
+)
