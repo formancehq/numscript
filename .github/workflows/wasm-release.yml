@@ -46,6 +46,4 @@ jobs:
 
           Consumed by platform-ui's numscript-playground via a pinned build-time download."
           gh release create "$TAG" --prerelease --title "Numscript WASM $TAG" --notes "$NOTES" \
-            dist/numscript.wasm dist/wasm_exec.js dist/numscript.wasm.sha256 \
-          || gh release upload "$TAG" \
-            dist/numscript.wasm dist/wasm_exec.js dist/numscript.wasm.sha256 --clobber
+            dist/numscript.wasm dist/wasm_exec.js dist/numscript.wasm.sha256
