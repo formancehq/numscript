@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/formancehq/numscript/internal/compiler"
+	"github.com/formancehq/numscript/internal/flags"
 	"github.com/formancehq/numscript/internal/funds"
 	"github.com/formancehq/numscript/internal/parser"
 	"github.com/formancehq/numscript/internal/vm"
@@ -70,7 +71,7 @@ func compileEncoder(t *testing.T, src string) compiler.VarsEncoder {
 	t.Helper()
 	parsed := parser.Parse(src)
 	require.Empty(t, parsed.Errors)
-	enc, _, err := compiler.Compile(parsed.Value, nil)
+	enc, _, err := compiler.Compile(parsed.Value, map[string]struct{}{flags.ExperimentalBool: {}})
 	require.NoError(t, err)
 	return enc
 }
@@ -85,6 +86,7 @@ func TestVarsEncoder_AllTypes(t *testing.T) {
 			monetary $m
 			asset $a
 			string $s
+			bool $b
 		}
 		send [COIN 0] (source = @world destination = @world)
 	`)
@@ -96,13 +98,14 @@ func TestVarsEncoder_AllTypes(t *testing.T) {
 		"m":   "USD/2 100",
 		"a":   "EUR",
 		"s":   "hello",
+		"b":   "true",
 	})
 	require.NoError(t, err)
 
-	// str slots: acc, m.asset, a, s   int slots: n, p.num, p.den, m.amount
+	// str slots: acc, m.asset, a, s   int slots: n, p.num, p.den, m.amount, b
 	require.Equal(t, []string{"alice", "USD/2", "EUR", "hello"}, vars.StringsPool)
 	require.Equal(t, []big.Int{
-		*big.NewInt(42), *big.NewInt(1), *big.NewInt(4), *big.NewInt(100),
+		*big.NewInt(42), *big.NewInt(1), *big.NewInt(4), *big.NewInt(100), *big.NewInt(1),
 	}, vars.IntsPool)
 }
 
@@ -133,6 +136,8 @@ func TestVarsEncoder_ErrorsPerType(t *testing.T) {
 		{"portion", "200%", "between 0% and 100%"},
 		{"monetary", "USD/2", `invalid monetary: "USD/2"`},
 		{"monetary", "usd 1", `invalid asset: "usd"`},
+		{"bool", "yes", `invalid bool: "yes"`},
+		{"bool", "True", `invalid bool: "True"`},
 		{"string", "anything goes", ""},
 	}
 

@@ -5,6 +5,7 @@ import (
 	"math/big"
 	"strings"
 
+	"github.com/formancehq/numscript/internal/analysis"
 	"github.com/formancehq/numscript/internal/flags"
 	"github.com/formancehq/numscript/internal/funds"
 	"github.com/formancehq/numscript/internal/parser"
@@ -135,6 +136,11 @@ func bindVars(env *evalEnv, varDecls *parser.VarDeclarations, rawVars map[string
 		return nil
 	}
 	for _, decl := range varDecls.Declarations {
+		if decl.Type.Name == analysis.TypeBool {
+			if err := env.checkFeatureFlag(flags.ExperimentalBool); err != nil {
+				return err
+			}
+		}
 		var value Value
 		var err InterpreterError
 		if decl.Origin == nil {
@@ -227,6 +233,22 @@ func evaluateExpr(env *evalEnv, expr parser.ValueExpr) (Value, InterpreterError)
 		case parser.InfixOperatorDiv:
 			return divOp(env, expr.Range, expr.Left, expr.Right)
 
+		case parser.InfixOperatorEq, parser.InfixOperatorNotEq:
+			if err := env.checkFeatureFlag(flags.ExperimentalBool); err != nil {
+				return nil, err
+			}
+			eq, err := eqOp(env, expr.Left, expr.Right)
+			if err != nil {
+				return nil, err
+			}
+			return Bool(eq == (expr.Operator == parser.InfixOperatorEq)), nil
+
+		case parser.InfixOperatorAnd, parser.InfixOperatorOr:
+			if err := env.checkFeatureFlag(flags.ExperimentalBool); err != nil {
+				return nil, err
+			}
+			return shortCircuitOp(env, expr.Operator == parser.InfixOperatorOr, expr.Left, expr.Right)
+
 		default:
 			return nil, unhandledErr(expr.Operator)
 		}
@@ -235,6 +257,16 @@ func evaluateExpr(env *evalEnv, expr parser.ValueExpr) (Value, InterpreterError)
 		switch expr.Operator {
 		case parser.PrefixOperatorMinus:
 			return unaryNegOp(env, expr.Expr)
+
+		case parser.PrefixOperatorNot:
+			if err := env.checkFeatureFlag(flags.ExperimentalBool); err != nil {
+				return nil, err
+			}
+			b, err := evaluateExprAs(env, expr.Expr, expectBool)
+			if err != nil {
+				return nil, err
+			}
+			return !b, nil
 
 		default:
 			return nil, unhandledErr(expr.Operator)
@@ -396,5 +428,85 @@ func castToString(v Value, rng parser.Range) (string, InterpreterError) {
 	default:
 		// No asset nor ratio can be implicitly cast to string
 		return "", CannotCastToString{Value: v, Range: rng}
+	}
+}
+
+// shortCircuitOp evaluates `left && right` (isOr false) or `left || right`
+// (isOr true). The right operand is only evaluated when left doesn't decide.
+func shortCircuitOp(env *evalEnv, isOr bool, left parser.ValueExpr, right parser.ValueExpr) (Value, InterpreterError) {
+	l, err := evaluateExprAs(env, left, expectBool)
+	if err != nil {
+		return nil, err
+	}
+	if bool(l) == isOr {
+		return l, nil
+	}
+	return evaluateExprAs(env, right, expectBool)
+}
+
+// eqOp is structural equality. Both operands must have the same type; two
+// monetaries of different assets are unequal rather than an error.
+func eqOp(env *evalEnv, left parser.ValueExpr, right parser.ValueExpr) (bool, InterpreterError) {
+	l, err := evaluateExpr(env, left)
+	if err != nil {
+		return false, err
+	}
+	r, err := evaluateExpr(env, right)
+	if err != nil {
+		return false, err
+	}
+
+	switch l := l.(type) {
+	case MonetaryInt:
+		r, err := expectNumber(r, right.GetRange())
+		if err != nil {
+			return false, err
+		}
+		return (*big.Int)(&l).Cmp((*big.Int)(&r)) == 0, nil
+
+	case Monetary:
+		r, err := expectMonetary(r, right.GetRange())
+		if err != nil {
+			return false, err
+		}
+		return l.Asset == r.Asset && (*big.Int)(&l.Amount).Cmp((*big.Int)(&r.Amount)) == 0, nil
+
+	case Portion:
+		r, err := expectPortion(r, right.GetRange())
+		if err != nil {
+			return false, err
+		}
+		return (*big.Rat)(&l).Cmp(r) == 0, nil
+
+	case String:
+		r, err := expectString(r, right.GetRange())
+		if err != nil {
+			return false, err
+		}
+		return l == r, nil
+
+	case Asset:
+		r, err := expectAsset(r, right.GetRange())
+		if err != nil {
+			return false, err
+		}
+		return l == r, nil
+
+	case AccountAddress:
+		r, err := expectAccount(r, right.GetRange())
+		if err != nil {
+			return false, err
+		}
+		return l == r, nil
+
+	case Bool:
+		r, err := expectBool(r, right.GetRange())
+		if err != nil {
+			return false, err
+		}
+		return l == r, nil
+
+	default:
+		return false, unhandledErr(l)
 	}
 }

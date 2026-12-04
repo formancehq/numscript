@@ -17,6 +17,7 @@ const TypePortion = "portion"
 const TypeAsset = "asset"
 const TypeNumber = "number"
 const TypeString = "string"
+const TypeBool = "bool"
 
 const TypeAny = "any"
 
@@ -27,6 +28,7 @@ var AllowedTypes = []string{
 	TypeAsset,
 	TypeNumber,
 	TypeString,
+	TypeBool,
 }
 
 type FnCallResolution interface {
@@ -469,6 +471,9 @@ func (res *CheckResult) checkVarType(typeDecl parser.TypeDecl) {
 	if !isTypeAllowed(typeDecl.Name) {
 		res.pushDiagnostic(typeDecl.Range, InvalidType{Name: typeDecl.Name})
 	}
+	if typeDecl.Name == TypeBool {
+		res.checkBoolVersion(typeDecl.Range)
+	}
 }
 
 func (res *CheckResult) checkDuplicateVars(variableName parser.Variable, decl parser.VarDeclaration) {
@@ -532,21 +537,34 @@ func (res *CheckResult) checkTypeOf(lit parser.ValueExpr, typeHint string) strin
 		return TypeMonetary
 
 	case *parser.BinaryInfix:
-		res.unifyNodeWith(lit.Left, res.GetExprType(lit.Right))
-
 		switch lit.Operator {
 		case parser.InfixOperatorPlus:
+			res.unifyNodeWith(lit.Left, res.GetExprType(lit.Right))
 			return res.checkInfixOverload(lit, []string{TypeNumber, TypeMonetary})
 
 		case parser.InfixOperatorMinus:
+			res.unifyNodeWith(lit.Left, res.GetExprType(lit.Right))
 			return res.checkInfixOverload(lit, []string{TypeNumber, TypeMonetary})
 
 		case parser.InfixOperatorDiv:
+			res.unifyNodeWith(lit.Left, res.GetExprType(lit.Right))
 			res.checkInfixVersion(*lit)
 
 			res.checkExpression(lit.Left, TypeNumber)
 			res.checkExpression(lit.Right, TypeNumber)
 			return TypePortion
+
+		case parser.InfixOperatorEq, parser.InfixOperatorNotEq:
+			res.checkBoolVersion(lit.Range)
+			leftType := res.checkTypeOf(lit.Left, TypeAny)
+			res.checkExpression(lit.Right, leftType)
+			return TypeBool
+
+		case parser.InfixOperatorAnd, parser.InfixOperatorOr:
+			res.checkBoolVersion(lit.Range)
+			res.checkExpression(lit.Left, TypeBool)
+			res.checkExpression(lit.Right, TypeBool)
+			return TypeBool
 
 		default:
 			// we should never get here
@@ -561,6 +579,11 @@ func (res *CheckResult) checkTypeOf(lit parser.ValueExpr, typeHint string) strin
 		case parser.PrefixOperatorMinus:
 			res.unifyNodeWith(lit, res.GetExprType(lit.Expr))
 			return res.checkHasOneOfTypes(lit.Expr, []string{TypeNumber, TypeMonetary})
+
+		case parser.PrefixOperatorNot:
+			res.checkBoolVersion(lit.Range)
+			res.checkExpression(lit.Expr, TypeBool)
+			return TypeBool
 
 		default:
 			return TypeAny

@@ -433,6 +433,25 @@ func Exec[S Store](
 			}
 			portionsRegs[instr.A].Set(r)
 
+		case Op_MetaBool:
+			instrExt := instrs[pc]
+			pc++
+
+			account, key := stringsRegs[instr.B], stringsRegs[instr.C]
+			var scope string
+			if instrExt.A != nilReg {
+				scope = stringsRegs[instrExt.A]
+			}
+			v, err := lookupMeta(ctx, store, account, scope, key)
+			if err != nil {
+				return funds.ExecutionResult{}, err
+			}
+			b, ok := funds.ParseBool(v)
+			if !ok {
+				return funds.ExecutionResult{}, BadMetaValueError{Account: account, Key: key, Raw: v}
+			}
+			boolsRegs[instr.A] = b
+
 		case Op_MetaMonetary:
 			instrExt := instrs[pc]
 			pc++

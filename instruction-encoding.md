@@ -194,7 +194,12 @@ Instructions are **4 bytes** wide: `[Opcode: 8] [A: 8] [B: 8] [C: 8]`.
       <td><code>int_regs[A] =</code> amount; scope reg in <code>B</code> (<code>0xFF</code> = unscoped)</td>
     </tr>
     <tr>
-      <td colspan="7" align="center"><em>0x26..0x2F reserved</em></td>
+      <td>38</td><td><code>0x26</code></td><td><strong>META_BOOL</strong></td>
+      <td>dest</td><td>acc</td><td>key</td>
+      <td>as <code>META_STR</code>, typed <code>bool</code> (accepts exactly <code>true</code> / <code>false</code>), same continuation word</td>
+    </tr>
+    <tr>
+      <td colspan="7" align="center"><em>0x27..0x2F reserved</em></td>
     </tr>
   </tbody>
 </table>

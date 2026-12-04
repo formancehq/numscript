@@ -26,6 +26,7 @@ const (
 	TypeMonetary Type = "monetary"
 	TypeAccount  Type = "account"
 	TypePortion  Type = "portion"
+	TypeBool     Type = "bool"
 
 	// TypeAny is the type of an expression whose type couldn't be determined
 	// (e.g. an unbound variable or an unknown function). It's compatible with
@@ -34,7 +35,7 @@ const (
 )
 
 // order mirrors analysis.AllowedTypes so the InvalidType message reads identically
-var allowedTypes = []Type{TypeMonetary, TypeAccount, TypePortion, TypeAsset, TypeNumber, TypeString}
+var allowedTypes = []Type{TypeMonetary, TypeAccount, TypePortion, TypeAsset, TypeNumber, TypeString, TypeBool}
 
 func isTypeAllowed(t string) bool { return slices.Contains(allowedTypes, t) }
 
@@ -340,6 +341,14 @@ func (c *checker) synthTypeInner(lit parser.ValueExpr, hint Type) Type {
 			c.checkExpr(lit.Left, TypeNumber)
 			c.checkExpr(lit.Right, TypeNumber)
 			return TypePortion
+		case parser.InfixOperatorEq, parser.InfixOperatorNotEq:
+			leftType := c.synthType(lit.Left, TypeAny)
+			c.checkExpr(lit.Right, leftType)
+			return TypeBool
+		case parser.InfixOperatorAnd, parser.InfixOperatorOr:
+			c.checkExpr(lit.Left, TypeBool)
+			c.checkExpr(lit.Right, TypeBool)
+			return TypeBool
 		default:
 			c.checkExpr(lit.Left, TypeAny)
 			c.checkExpr(lit.Right, TypeAny)
@@ -350,6 +359,9 @@ func (c *checker) synthTypeInner(lit parser.ValueExpr, hint Type) Type {
 		switch lit.Operator {
 		case parser.PrefixOperatorMinus:
 			return c.checkHasOneOfTypes(lit.Expr, []Type{TypeNumber, TypeMonetary})
+		case parser.PrefixOperatorNot:
+			c.checkExpr(lit.Expr, TypeBool)
+			return TypeBool
 		default:
 			return TypeAny
 		}

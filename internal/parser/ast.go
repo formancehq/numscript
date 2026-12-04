@@ -25,6 +25,7 @@ type PrefixOperator string
 
 const (
 	PrefixOperatorMinus PrefixOperator = "-"
+	PrefixOperatorNot   PrefixOperator = "!"
 )
 
 type InfixOperator string
@@ -33,6 +34,10 @@ const (
 	InfixOperatorPlus  InfixOperator = "+"
 	InfixOperatorMinus InfixOperator = "-"
 	InfixOperatorDiv   InfixOperator = "/"
+	InfixOperatorEq    InfixOperator = "=="
+	InfixOperatorNotEq InfixOperator = "!="
+	InfixOperatorAnd   InfixOperator = "&&"
+	InfixOperatorOr    InfixOperator = "||"
 )
 
 type (

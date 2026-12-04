@@ -1216,3 +1216,61 @@ func TestIncompleteVarOriginDoesNotPanic(t *testing.T) {
 		})
 	}
 }
+
+func TestBoolOperators(t *testing.T) {
+	t.Parallel()
+
+	input := `// @version interpreter 0.0.26
+// @feature_flag experimental-bool
+vars {
+	monetary $m
+	bool $b = $m == [EUR 1] && !($m != [USD 1])
+}
+set_tx_meta("k", $b)
+`
+	require.Empty(t, checkSource(input))
+}
+
+func TestEqOperandsMustHaveSameType(t *testing.T) {
+	t.Parallel()
+
+	input := `vars {
+	number $n
+	bool $b = $n == "x"
+}
+set_tx_meta("k", $b)
+`
+	require.Equal(t,
+		[]analysis.Diagnostic{
+			{
+				Range: parser.RangeOfIndexed(input, `"x"`, 0),
+				Kind:  analysis.TypeMismatch{Expected: analysis.TypeNumber, Got: analysis.TypeString},
+			},
+		},
+		checkSource(input),
+	)
+}
+
+func TestRequireFlagForBool(t *testing.T) {
+	t.Parallel()
+
+	input := `// @version interpreter 0.0.26
+vars {
+	bool $b
+}
+set_tx_meta("k", !$b)
+`
+	require.Equal(t,
+		[]analysis.Diagnostic{
+			{
+				Range: parser.RangeOfIndexed(input, "bool", 0),
+				Kind:  analysis.ExperimentalFeature{Name: flags.ExperimentalBool},
+			},
+			{
+				Range: parser.RangeOfIndexed(input, "!$b", 0),
+				Kind:  analysis.ExperimentalFeature{Name: flags.ExperimentalBool},
+			},
+		},
+		checkSource(input),
+	)
+}

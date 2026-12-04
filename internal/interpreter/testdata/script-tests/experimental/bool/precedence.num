@@ -1,0 +1,15 @@
+vars {
+  bool $t
+  bool $f
+  number $n
+}
+
+// || binds looser than &&: true || (false && false)
+set_tx_meta("or_and", $t || $f && $f)
+// ! binds tighter than ==: (!true) == true
+set_tx_meta("not_eq", !$t == $t)
+// + binds tighter than ==: 42 == (41 + 1)
+set_tx_meta("plus_eq", $n == 41 + 1)
+// == binds tighter than &&
+set_tx_meta("eq_and", $n == 42 && $n != 0)
+set_tx_meta("parens", !($t && $f))

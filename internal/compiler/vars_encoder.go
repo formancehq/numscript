@@ -100,6 +100,17 @@ func appendVar(strs []string, ints []big.Int, typ typecheck.Type, raw string) ([
 		}
 		ints = append(ints, *r.Num(), *r.Denom())
 
+	case typecheck.TypeBool:
+		b, ok := funds.ParseBool(raw)
+		if !ok {
+			return strs, ints, fmt.Errorf("invalid bool: %q", raw)
+		}
+		var n big.Int
+		if b {
+			n.SetInt64(1)
+		}
+		ints = append(ints, n)
+
 	case typecheck.TypeMonetary:
 		asset, amount, err := funds.ParseMonetary(raw)
 		if err != nil {
