@@ -48,6 +48,20 @@ type constEnv map[Reg]any
 // Jumps only go forward, so every edge into a label is known when the walk
 // reaches it and one pass is exact.
 func walkConsts(instrs []Instr, visit func(i int, env constEnv)) {
+	lastRef := map[Reg]int{}
+	for i, in := range instrs {
+		for _, r := range in.sources() {
+			lastRef[r] = i
+		}
+		for _, r := range in.dests() {
+			lastRef[r] = i
+		}
+	}
+	dying := make([][]Reg, len(instrs))
+	for r, i := range lastRef {
+		dying[i] = append(dying[i], r)
+	}
+
 	incoming := map[Label]constEnv{}
 	addEdge := func(l Label, env constEnv) {
 		if prev, ok := incoming[l]; ok {
@@ -59,6 +73,11 @@ func walkConsts(instrs []Instr, visit func(i int, env constEnv)) {
 
 	env := constEnv{}
 	for i, in := range instrs {
+		if i > 0 && env != nil {
+			for _, r := range dying[i-1] {
+				delete(env, r)
+			}
+		}
 		if l, ok := in.(LabelMarker); ok {
 			if inc, ok := incoming[l.Label]; ok {
 				if env == nil {
