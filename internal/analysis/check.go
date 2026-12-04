@@ -155,6 +155,12 @@ type CheckResult struct {
 	stmtType  Type
 	exprTypes map[parser.ValueExpr]Type
 	varTypes  map[parser.VarDeclaration]Type
+
+	// The type the checker expected for each expression it visited (the
+	// typeHint of checkTypeOf). Only a hint: it can be narrower than what is
+	// accepted (e.g. `-$x` hints number but also accepts monetary).
+	// Used by completion to rank suggestions.
+	expectedTypes map[parser.ValueExpr]string
 }
 
 func (r *CheckResult) GetExprType(expr parser.ValueExpr) Type {
@@ -244,6 +250,7 @@ func newCheckResult(program parser.Program) CheckResult {
 		fnCallResolution: make(map[*parser.FnCallIdentifier]FnCallResolution),
 		exprTypes:        make(map[parser.ValueExpr]Type),
 		varTypes:         make(map[parser.VarDeclaration]Type),
+		expectedTypes:    make(map[parser.ValueExpr]string),
 	}
 }
 
@@ -505,6 +512,10 @@ func (res *CheckResult) checkExpression(lit parser.ValueExpr, requiredType strin
 }
 
 func (res *CheckResult) checkTypeOf(lit parser.ValueExpr, typeHint string) string {
+	if lit != nil {
+		res.expectedTypes[lit] = typeHint
+	}
+
 	switch lit := lit.(type) {
 	case *parser.Variable:
 		if varDeclaration, ok := res.DeclaredVars[lit.Name]; ok {
