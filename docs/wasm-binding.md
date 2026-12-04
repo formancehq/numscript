@@ -117,12 +117,13 @@ Success:
       { "source": "alice", "destination": "bob", "amount": 100, "asset": "USD/2" }
     ],
     "txMeta": { "k": "v" },
-    "accountsMeta": [{ "account": "bob", "key": "tier", "value": "gold" }]
+    "accountsMeta": [{ "account": "bob", "key": "tier", "value": "gold" }],
+    "deletedAccountsMeta": [{ "account": "bob", "key": "trial" }]
   }
 }
 ```
 
-`postings`, `txMeta`, and `accountsMeta` are always present, and empty when the script produces nothing. A posting can also carry `sourceScope`, `destinationScope`, and `color`, and an `accountsMeta` row can carry `scope`.
+`postings`, `txMeta`, `accountsMeta`, and `deletedAccountsMeta` are always present, and empty when the script produces nothing. `deletedAccountsMeta` lists the keys removed by `delete_account_metadata` (feature flag `experimental-delete-account-metadata`) and not set again later in the script. A posting can also carry `sourceScope`, `destinationScope`, and `color`, and an `accountsMeta` or `deletedAccountsMeta` row can carry `scope`.
 
 Failure, when `alice` holds only 50 `USD/2`:
 
