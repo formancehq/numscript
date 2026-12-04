@@ -195,6 +195,49 @@ func (state *State) handleCodeAction(params protocol.CodeActionParams) []protoco
 	return actions
 }
 
+// handleCompletion completes variable names after a '$'.
+//
+// Note that it works on doc.Text, not on doc.CheckResult: the stored result
+// was computed on the text as it is, where `$` alone is a syntax error and
+// has no node. analysis.CompleteVariableAt checks a temporary copy of the
+// text with a placeholder at the cursor instead (see completion.go).
+func (state *State) handleCompletion(params protocol.CompletionParams) *protocol.CompletionList {
+	doc, ok := state.documents.Get(params.TextDocument.URI)
+	if !ok {
+		return nil
+	}
+
+	res := analysis.CompleteVariableAt(doc.Text, fromLspPosition(params.Position))
+	if res == nil {
+		return nil
+	}
+
+	items := make([]protocol.CompletionItem, 0, len(res.Items))
+	for index, item := range res.Items {
+		items = append(items, protocol.CompletionItem{
+			Label:  "$" + item.Name,
+			Kind:   protocol.CompletionItemKindVariable,
+			Detail: item.Type,
+			// The server already sorted the items (expected type first):
+			// keep that order instead of the client's alphabetical one
+			SortText: fmt.Sprintf("%04d", index),
+			// Replace the whole `$na` typed so far, '$' included. Without an
+			// explicit edit, clients would only replace their notion of the
+			// current word, which may or may not include the '$'.
+			FilterText: "$" + item.Name,
+			TextEdit: &protocol.TextEdit{
+				Range:   *toLspRange(res.Range),
+				NewText: "$" + item.Name,
+			},
+		})
+	}
+
+	return &protocol.CompletionList{
+		IsIncomplete: false,
+		Items:        items,
+	}
+}
+
 func fromLspPosition(p protocol.Position) parser.Position {
 	return parser.Position{
 		Line:      int(p.Line),
@@ -235,6 +278,9 @@ var initializeResult protocol.InitializeResult = protocol.InitializeResult{
 		DefinitionProvider:     true,
 		DocumentSymbolProvider: true,
 		CodeActionProvider:     true,
+		CompletionProvider: &protocol.CompletionOptions{
+			TriggerCharacters: []string{"$"},
+		},
 	},
 	ServerInfo: &protocol.ServerInfo{
 		Name:    "numscript-ls",
@@ -275,6 +321,9 @@ func NewConn(objStream jsonrpc2.MessageStream) *jsonrpc2.Conn {
 		}),
 		jsonrpc2.NewRequestHandler("textDocument/definition", jsonrpc2.AsyncHandling, func(p protocol.DefinitionParams, conn *jsonrpc2.Conn) any {
 			return state.handleGotoDefinition(p)
+		}),
+		jsonrpc2.NewRequestHandler("textDocument/completion", jsonrpc2.AsyncHandling, func(p protocol.CompletionParams, conn *jsonrpc2.Conn) any {
+			return state.handleCompletion(p)
 		}),
 		jsonrpc2.NewRequestHandler("textDocument/documentSymbol", jsonrpc2.AsyncHandling, func(p protocol.DocumentSymbolParams, conn *jsonrpc2.Conn) any {
 			return state.handleGetSymbols(p)

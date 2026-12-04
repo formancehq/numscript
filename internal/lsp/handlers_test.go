@@ -104,6 +104,30 @@ func TestGotoDef(t *testing.T) {
 	snaps.MatchJSON(t, raw)
 }
 
+func TestCompletion(t *testing.T) {
+	client := newTestClient()
+
+	doc, input, _ := client.OpenFile("example.num", `
+		vars {
+			monetary $mon
+			account $src
+		}
+
+		send $mon (
+			source = $
+			destination = @dest
+		)
+	`)
+
+	// right after the '$' of "source = $"
+	pos := *parser.PositionOfIndexed(input, "$", 3)
+	pos.Character++
+
+	raw, err := client.Completion(doc, pos)
+	require.Nil(t, err)
+	snaps.MatchJSON(t, raw)
+}
+
 // Testing utilities
 type TestClient struct {
 	conn        *jsonrpc2.Conn
@@ -141,6 +165,15 @@ func (c *TestClient) Hover(doc protocol.TextDocumentIdentifier, position parser.
 func (c *TestClient) GetSymbols(doc protocol.TextDocumentIdentifier) (json.RawMessage, *jsonrpc2.ResponseError) {
 	return c.conn.SendRequest("textDocument/documentSymbol", protocol.DocumentSymbolParams{
 		TextDocument: doc,
+	})
+}
+
+func (c *TestClient) Completion(doc protocol.TextDocumentIdentifier, position parser.Position) (json.RawMessage, *jsonrpc2.ResponseError) {
+	return c.conn.SendRequest("textDocument/completion", protocol.CompletionParams{
+		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+			TextDocument: doc,
+			Position:     lsp.ParserToLspPosition(position),
+		},
 	})
 }
 

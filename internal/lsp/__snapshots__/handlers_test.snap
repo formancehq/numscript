@@ -149,3 +149,51 @@
  "uri": "example.num"
 }
 ---
+
+[TestCompletion - 1]
+{
+ "isIncomplete": false,
+ "items": [
+  {
+   "detail": "account",
+   "filterText": "$src",
+   "kind": 6,
+   "label": "$src",
+   "sortText": "0000",
+   "textEdit": {
+    "newText": "$src",
+    "range": {
+     "end": {
+      "character": 13,
+      "line": 7
+     },
+     "start": {
+      "character": 12,
+      "line": 7
+     }
+    }
+   }
+  },
+  {
+   "detail": "monetary",
+   "filterText": "$mon",
+   "kind": 6,
+   "label": "$mon",
+   "sortText": "0001",
+   "textEdit": {
+    "newText": "$mon",
+    "range": {
+     "end": {
+      "character": 13,
+      "line": 7
+     },
+     "start": {
+      "character": 12,
+      "line": 7
+     }
+    }
+   }
+  }
+ ]
+}
+---
