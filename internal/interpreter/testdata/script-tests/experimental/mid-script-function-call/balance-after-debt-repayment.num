@@ -1,0 +1,10 @@
+send [USD 100] (
+  source = @world
+  destination = @alice
+)
+
+// Read the balance after the preceding deposit has repaid the initial debt.
+send balance(@alice, USD) (
+  source = @alice
+  destination = @bob
+)

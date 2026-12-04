@@ -1,0 +1,37 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "featureFlags": [
+    "experimental-mid-script-function-call"
+  ],
+  "testCases": [
+    {
+      "it": "saves the repaid balance from a separately fetched account",
+      "balances": [
+        {
+          "account": "alice",
+          "asset": "USD",
+          "amount": -50
+        },
+        {
+          "account": "bob",
+          "asset": "USD",
+          "amount": 100
+        }
+      ],
+      "expect.postings": [
+        {
+          "source": "world",
+          "destination": "alice",
+          "asset": "USD",
+          "amount": 100
+        },
+        {
+          "source": "bob",
+          "destination": "dest",
+          "asset": "USD",
+          "amount": 50
+        }
+      ]
+    }
+  ]
+}

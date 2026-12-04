@@ -1,0 +1,13 @@
+send [USD 100] (
+  source = @world
+  destination = @alice
+)
+
+// The saved amount must use Alice's balance after repayment, while Bob's
+// starting balance must still be loaded before the reservation is applied.
+save balance(@alice, USD) from @bob
+
+send [USD *] (
+  source = @bob
+  destination = @dest
+)

@@ -10,6 +10,47 @@ import (
 
 // traverse the script to batch in advance required balance queries
 
+// Function calls in a sent value may read balances changed by earlier
+// statements. Defer that statement's prefetch until execution reaches it;
+// evaluating its amount during the initial batch can fail on stale balances.
+func deferBalanceQuery(statement parser.Statement) bool {
+	switch statement := statement.(type) {
+	case *parser.SendStatement:
+		return sentValueHasFunctionCall(statement.SentValue)
+	case *parser.SaveStatement:
+		return sentValueHasFunctionCall(statement.SentValue)
+	default:
+		return false
+	}
+}
+
+func sentValueHasFunctionCall(value parser.SentValue) bool {
+	switch value := value.(type) {
+	case *parser.SentValueLiteral:
+		return hasFunctionCall(value.Monetary)
+	case *parser.SentValueAll:
+		return hasFunctionCall(value.Asset)
+	default:
+		return false
+	}
+}
+
+func hasFunctionCall(expr parser.ValueExpr) bool {
+	switch expr := expr.(type) {
+	case *parser.FnCall:
+		return true
+	case *parser.MonetaryLiteral:
+		return hasFunctionCall(expr.Asset) || hasFunctionCall(expr.Amount)
+	case *parser.BinaryInfix:
+		return hasFunctionCall(expr.Left) || hasFunctionCall(expr.Right)
+	case *parser.Prefix:
+		return hasFunctionCall(expr.Expr)
+	default:
+		// Variables have already been bound before balance prefetch begins.
+		return false
+	}
+}
+
 func (st *programState) findBalancesQueriesInStatement(statement parser.Statement) InterpreterError {
 	switch statement := statement.(type) {
 	case *parser.FnCall:
