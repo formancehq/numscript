@@ -195,11 +195,12 @@ func (state *State) handleCodeAction(params protocol.CodeActionParams) []protoco
 	return actions
 }
 
-// handleCompletion completes variable names after a '$'.
+// handleCompletion completes expressions (variables and functions) and
+// statements (statement functions and keywords).
 //
 // Note that it works on doc.Text, not on doc.CheckResult: the stored result
-// was computed on the text as it is, where `$` alone is a syntax error and
-// has no node. analysis.CompleteVariableAt checks a temporary copy of the
+// was computed on the text as it is, where `$` or `bal` alone is a syntax
+// error and has no node. analysis.CompleteAt checks a temporary copy of the
 // text with a placeholder at the cursor instead (see completion.go).
 func (state *State) handleCompletion(params protocol.CompletionParams) *protocol.CompletionList {
 	doc, ok := state.documents.Get(params.TextDocument.URI)
@@ -207,29 +208,52 @@ func (state *State) handleCompletion(params protocol.CompletionParams) *protocol
 		return nil
 	}
 
-	res := analysis.CompleteVariableAt(doc.Text, fromLspPosition(params.Position))
+	res := analysis.CompleteAt(doc.Text, fromLspPosition(params.Position))
 	if res == nil {
 		return nil
 	}
 
 	items := make([]protocol.CompletionItem, 0, len(res.Items))
 	for index, item := range res.Items {
-		items = append(items, protocol.CompletionItem{
-			Label:  "$" + item.Name,
-			Kind:   protocol.CompletionItemKindVariable,
-			Detail: item.Type,
+		lspItem := protocol.CompletionItem{
+			Label:  item.InsertText,
+			Detail: item.Detail,
 			// The server already sorted the items (expected type first):
 			// keep that order instead of the client's alphabetical one
-			SortText: fmt.Sprintf("%04d", index),
-			// Replace the whole `$na` typed so far, '$' included. Without an
-			// explicit edit, clients would only replace their notion of the
-			// current word, which may or may not include the '$'.
-			FilterText: "$" + item.Name,
+			SortText:   fmt.Sprintf("%04d", index),
+			FilterText: item.FilterText,
+			// Replace exactly what was typed so far (`$na`, or `bal`).
+			// Without an explicit edit, clients would replace their own
+			// notion of the current word, which may or may not include '$'.
 			TextEdit: &protocol.TextEdit{
 				Range:   *toLspRange(res.Range),
-				NewText: "$" + item.Name,
+				NewText: item.InsertText,
 			},
-		})
+			// Plain text by default: in a snippet, `$acc` would be read as
+			// a snippet variable
+			InsertTextFormat: protocol.InsertTextFormatPlainText,
+		}
+
+		if item.Docs != "" {
+			lspItem.Documentation = protocol.MarkupContent{Kind: protocol.PlainText, Value: item.Docs}
+		}
+
+		switch item.Kind {
+		case analysis.CompletionVariable:
+			lspItem.Kind = protocol.CompletionItemKindVariable
+		case analysis.CompletionKeyword:
+			lspItem.Kind = protocol.CompletionItemKindKeyword
+		case analysis.CompletionFunction:
+			lspItem.Kind = protocol.CompletionItemKindFunction
+			if item.WithParens {
+				// `balance($0)`: write the parens, and put the cursor
+				// between them
+				lspItem.TextEdit.NewText = item.InsertText + "($0)"
+				lspItem.InsertTextFormat = protocol.InsertTextFormatSnippet
+			}
+		}
+
+		items = append(items, lspItem)
 	}
 
 	return &protocol.CompletionList{

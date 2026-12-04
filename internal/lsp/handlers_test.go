@@ -104,7 +104,7 @@ func TestGotoDef(t *testing.T) {
 	snaps.MatchJSON(t, raw)
 }
 
-func TestCompletion(t *testing.T) {
+func TestCompletionVariable(t *testing.T) {
 	client := newTestClient()
 
 	doc, input, _ := client.OpenFile("example.num", `
@@ -122,6 +122,23 @@ func TestCompletion(t *testing.T) {
 	// right after the '$' of "source = $"
 	pos := *parser.PositionOfIndexed(input, "$", 3)
 	pos.Character++
+
+	raw, err := client.Completion(doc, pos)
+	require.Nil(t, err)
+	snaps.MatchJSON(t, raw)
+}
+
+func TestCompletionFunction(t *testing.T) {
+	client := newTestClient()
+
+	doc, input, _ := client.OpenFile("example.num", `
+		vars {
+			monetary $mon = bal
+		}
+	`)
+
+	pos := *parser.PositionOf(input, "bal")
+	pos.Character += len("bal")
 
 	raw, err := client.Completion(doc, pos)
 	require.Nil(t, err)
