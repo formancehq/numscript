@@ -3,8 +3,10 @@ package numscript_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"math/big"
+	"strings"
 	"testing"
 
 	"github.com/formancehq/numscript"
@@ -487,6 +489,127 @@ func TestCompilerErrorsAreClassifiable(t *testing.T) {
 			}
 
 			_, _, err := numscript.CompileWithFeatureFlags(tc.script, featureFlags)
+			require.Error(t, err)
+			requireAs[numscript.CompilerError](t, err)
+			tc.check(t, err)
+		})
+	}
+}
+
+// repeatScript renders header, then line formatted with each index in [0, n).
+func repeatScript(header func(n int) string, line string, n int) string {
+	var b strings.Builder
+	if header != nil {
+		b.WriteString(header(n))
+	}
+	for i := range n {
+		fmt.Fprintf(&b, line, i)
+	}
+	return b.String()
+}
+
+func varsHeader(typ, prefix string) func(n int) string {
+	return func(n int) string {
+		var b strings.Builder
+		b.WriteString("vars {\n")
+		for i := range n {
+			fmt.Fprintf(&b, "  %s $%s%d\n", typ, prefix, i)
+		}
+		b.WriteString("}\n")
+		return b.String()
+	}
+}
+
+// Hosts report which bytecode capacity bound a script exceeded, so each bound
+// must surface as a classifiable CompilerError. under is the largest tested
+// size that still compiles, pinning the bound itself.
+func TestCompilerCapacityErrorsAreClassifiable(t *testing.T) {
+	cases := []struct {
+		name   string
+		script func(n int) string
+		under  int
+		over   int
+		check  func(t *testing.T, err error)
+	}{
+		{
+			name: "string register bank",
+			script: func(n int) string {
+				return repeatScript(varsHeader("account", "a"), "send [USD 1] ( source = $a%d destination = @out )\n", n)
+			},
+			under: 253,
+			over:  254,
+			check: func(t *testing.T, err error) {
+				e := requireAs[numscript.CompilerRegisterBankOverflow](t, err)
+				require.Equal(t, numscript.CompilerResourceStringRegisters, e.Resource)
+				require.Equal(t, 255, e.Limit)
+			},
+		},
+		{
+			name: "int register bank",
+			script: func(n int) string {
+				return repeatScript(varsHeader("number", "n"), "send [USD $n%d] ( source = @world destination = @out )\n", n)
+			},
+			under: 252,
+			over:  253,
+			check: func(t *testing.T, err error) {
+				e := requireAs[numscript.CompilerRegisterBankOverflow](t, err)
+				require.Equal(t, numscript.CompilerResourceIntRegisters, e.Resource)
+				require.Equal(t, 255, e.Limit)
+			},
+		},
+		{
+			// the jump guarding the first clause can skip all of them
+			name: "jump offset",
+			script: func(n int) string {
+				return "send [USD 1] ( source = @world destination = {\n" +
+					repeatScript(nil, "max [USD 1] to @a%d\n", n) +
+					"remaining to @r\n} )\n"
+			},
+			under: 3449,
+			over:  3450,
+			check: func(t *testing.T, err error) {
+				e := requireAs[numscript.CompilerJumpOverflow](t, err)
+				require.Equal(t, numscript.CompilerResourceJumpOffset, e.Resource)
+				require.Equal(t, 65535, e.Limit)
+			},
+		},
+		{
+			name: "string constant pool",
+			script: func(n int) string {
+				return repeatScript(nil, "set_tx_meta(\"k%d\", \"v\")\n", n)
+			},
+			// the pool also holds "v" and "world"
+			under: 65534,
+			over:  65535,
+			check: func(t *testing.T, err error) {
+				e := requireAs[numscript.CompilerConstantPoolOverflow](t, err)
+				require.Equal(t, numscript.CompilerResourceStringConstants, e.Resource)
+				require.Equal(t, 65536, e.Limit)
+			},
+		},
+		{
+			name: "int constant pool",
+			script: func(n int) string {
+				return repeatScript(nil, "set_tx_meta(\"k\", %d)\n", n)
+			},
+			under: 65536,
+			over:  65537,
+			check: func(t *testing.T, err error) {
+				e := requireAs[numscript.CompilerConstantPoolOverflow](t, err)
+				require.Equal(t, numscript.CompilerResourceIntConstants, e.Resource)
+				require.Equal(t, 65536, e.Limit)
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, _, err := numscript.Compile(tc.script(tc.under))
+			require.NoError(t, err)
+
+			_, _, err = numscript.CompileWithFeatureFlags(tc.script(tc.over), nil)
 			require.Error(t, err)
 			requireAs[numscript.CompilerError](t, err)
 			tc.check(t, err)

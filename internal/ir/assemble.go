@@ -6,6 +6,7 @@ import (
 	"math"
 	"math/big"
 	"slices"
+	"strings"
 
 	"github.com/formancehq/numscript/internal/vm"
 )
@@ -22,6 +23,66 @@ var ErrRegisterBankOverflow = errors.New("register bank overflow")
 // not fit the encoding's uint16 operand. Like ErrRegisterBankOverflow, a
 // capacity bound of the compiled engine, not a semantic rejection of the script.
 var ErrJumpOverflow = errors.New("jump overflow")
+
+// ErrConstantPoolOverflow is the assembler refusing a program with more
+// distinct constants in one pool than a uint16 pool index can address.
+var ErrConstantPoolOverflow = errors.New("constant pool overflow")
+
+// CapacityResource names the bytecode resource a CapacityError ran out of. The
+// values are stable: hosts persist and display them.
+type CapacityResource string
+
+const (
+	ResourceStringRegisters  CapacityResource = "string_registers"
+	ResourceIntRegisters     CapacityResource = "int_registers"
+	ResourcePortionRegisters CapacityResource = "portion_registers"
+	ResourceBoolRegisters    CapacityResource = "bool_registers"
+	ResourceJumpOffset       CapacityResource = "jump_offset"
+	ResourceStringConstants  CapacityResource = "string_constants"
+	ResourceIntConstants     CapacityResource = "int_constants"
+)
+
+// Limits of the bytecode encoding, as reported in CapacityError.Limit: the
+// most a program may use of the resource.
+const (
+	// registers 0..maxReg-1; maxReg itself encodes "no register"
+	MaxLiveRegisters = maxReg
+	// instructions a forward jump can skip
+	MaxJumpOffset = math.MaxUint16
+	// pool indexes 0..MaxUint16
+	MaxPoolConstants = math.MaxUint16 + 1
+)
+
+// CapacityError reports a program that needs more of a bytecode resource than
+// the encoding can address. It unwraps to ErrRegisterBankOverflow,
+// ErrJumpOverflow or ErrConstantPoolOverflow, by resource.
+type CapacityError struct {
+	Resource CapacityResource
+	Limit    int
+}
+
+func (e CapacityError) Error() string {
+	switch e.Resource {
+	case ResourceJumpOffset:
+		return fmt.Sprintf("%s: a jump spans more than %d instructions", ErrJumpOverflow, e.Limit)
+	case ResourceStringConstants, ResourceIntConstants:
+		return fmt.Sprintf("%s: more than %d %s", ErrConstantPoolOverflow, e.Limit, strings.ReplaceAll(string(e.Resource), "_", " "))
+	default:
+		bank := strings.TrimSuffix(string(e.Resource), "_registers")
+		return fmt.Sprintf("%s: more than %d registers live at once in the %s bank", ErrRegisterBankOverflow, e.Limit, bank)
+	}
+}
+
+func (e CapacityError) Unwrap() error {
+	switch e.Resource {
+	case ResourceJumpOffset:
+		return ErrJumpOverflow
+	case ResourceStringConstants, ResourceIntConstants:
+		return ErrConstantPoolOverflow
+	default:
+		return ErrRegisterBankOverflow
+	}
+}
 
 // regPool assigns each virtual Reg a physical bank index (0..maxReg-1),
 // reusing an index once its Reg's last reference has been processed.
@@ -44,6 +105,7 @@ var ErrJumpOverflow = errors.New("jump overflow")
 // dest and an operand) never get aliased onto the same physical slot before
 // that instruction has finished reading them.
 type regPool struct {
+	resource CapacityResource
 	scanning bool
 	curPos   int // current instruction position, set by the assembler driver
 
@@ -57,12 +119,13 @@ type regPool struct {
 	pendingFree map[Reg]struct{} // regs to free once endInstr() runs for curPos
 }
 
-func newScanRegPool() regPool {
-	return regPool{scanning: true, lastUse: map[Reg]int{}}
+func newScanRegPool(resource CapacityResource) regPool {
+	return regPool{resource: resource, scanning: true, lastUse: map[Reg]int{}}
 }
 
-func newAllocRegPool(lastUse map[Reg]int) regPool {
+func newAllocRegPool(resource CapacityResource, lastUse map[Reg]int) regPool {
 	return regPool{
+		resource:    resource,
 		lastUse:     lastUse,
 		indexByReg:  map[Reg]byte{},
 		pendingFree: map[Reg]struct{}{},
@@ -95,13 +158,15 @@ func (b *regPool) endInstr() {
 }
 
 type constPool[T any] struct {
+	resource     CapacityResource
 	indexByValue map[string]uint16
 	items        []T
 	toString     func(T) string
 }
 
-func newConstPool[T any](toString func(T) string) constPool[T] {
+func newConstPool[T any](resource CapacityResource, toString func(T) string) constPool[T] {
 	return constPool[T]{
+		resource:     resource,
 		indexByValue: map[string]uint16{},
 		toString:     toString,
 	}
@@ -113,7 +178,7 @@ func (p *constPool[T]) alloc(item T) (uint16, error) {
 	if !ok {
 		l := len(p.items)
 		if l > math.MaxUint16 {
-			return 0, fmt.Errorf("error: too many consts (overflowed the u16 len)")
+			return 0, CapacityError{Resource: p.resource, Limit: MaxPoolConstants}
 		}
 		index = uint16(l)
 		p.indexByValue[strValue] = index
@@ -136,7 +201,7 @@ func (b *regPool) Index(r Reg) (byte, error) {
 			b.freeList = b.freeList[:n-1]
 		} else {
 			if b.next >= maxReg {
-				return 0, fmt.Errorf("%w: more than %d registers live at once in one bank", ErrRegisterBankOverflow, maxReg)
+				return 0, CapacityError{Resource: b.resource, Limit: MaxLiveRegisters}
 			}
 			idx = byte(b.next)
 			b.next++
@@ -182,21 +247,24 @@ func newAssembler(lastUse *regUsage) *assembler {
 	a := &assembler{
 		labels: map[Label]int{},
 
-		intsPool: newConstPool(func(i big.Int) string {
+		intsPool: newConstPool(ResourceIntConstants, func(i big.Int) string {
 			return i.String()
 		}),
-		stringsPool: newConstPool(func(s string) string {
+		stringsPool: newConstPool(ResourceStringConstants, func(s string) string {
 			return s
 		}),
 	}
 
 	if lastUse == nil {
-		a.ints, a.strings, a.Portions, a.bools = newScanRegPool(), newScanRegPool(), newScanRegPool(), newScanRegPool()
+		a.ints = newScanRegPool(ResourceIntRegisters)
+		a.strings = newScanRegPool(ResourceStringRegisters)
+		a.Portions = newScanRegPool(ResourcePortionRegisters)
+		a.bools = newScanRegPool(ResourceBoolRegisters)
 	} else {
-		a.ints = newAllocRegPool(lastUse.ints)
-		a.strings = newAllocRegPool(lastUse.strings)
-		a.Portions = newAllocRegPool(lastUse.portions)
-		a.bools = newAllocRegPool(lastUse.bools)
+		a.ints = newAllocRegPool(ResourceIntRegisters, lastUse.ints)
+		a.strings = newAllocRegPool(ResourceStringRegisters, lastUse.strings)
+		a.Portions = newAllocRegPool(ResourcePortionRegisters, lastUse.portions)
+		a.bools = newAllocRegPool(ResourceBoolRegisters, lastUse.bools)
 	}
 
 	return a
@@ -273,8 +341,8 @@ func Assemble(instrs []Instr) (vm.Program, error) {
 		}
 
 		delta := labelIndex - next
-		if delta > math.MaxUint16 {
-			return vm.Program{}, fmt.Errorf("%w: jump to label `%s` spans %d instructions, more than %d", ErrJumpOverflow, string(patch.Label), delta, math.MaxUint16)
+		if delta > MaxJumpOffset {
+			return vm.Program{}, CapacityError{Resource: ResourceJumpOffset, Limit: MaxJumpOffset}
 		}
 
 		a.instructions[patch.index] = patch.getInstruction(uint16(delta))
