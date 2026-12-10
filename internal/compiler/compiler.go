@@ -32,7 +32,7 @@ func Compile(program parser.Program, featureFlags map[string]struct{}) (VarsEnco
 
 	prog, err := ir.Assemble(compiled.instructions)
 	if err != nil {
-		return VarsEncoder{}, vm.Program{}, err
+		return VarsEncoder{}, vm.Program{}, capacityError(err)
 	}
 
 	return compiled.varsEncoder, prog, nil

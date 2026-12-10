@@ -213,6 +213,28 @@ type (
 	CompilerInvalidFeature                 = compiler.InvalidFeature
 )
 
+// CompilerCapacityExceeded reports a script that exceeds a capacity bound of
+// the bytecode encoding. It is deterministic: the same script always fails the
+// same way. Resource and Limit are part of the contract above; Limit is the
+// most of Resource a program may use. Its Range is the zero range, since the
+// bound applies to the program as a whole.
+type (
+	CompilerCapacityExceeded = compiler.CapacityExceeded
+	CompilerCapacityResource = compiler.CapacityResource
+)
+
+// The values of CompilerCapacityResource. They are stable strings, safe to
+// persist.
+const (
+	CompilerResourceStringRegisters  = compiler.ResourceStringRegisters
+	CompilerResourceIntRegisters     = compiler.ResourceIntRegisters
+	CompilerResourcePortionRegisters = compiler.ResourcePortionRegisters
+	CompilerResourceBoolRegisters    = compiler.ResourceBoolRegisters
+	CompilerResourceJumpOffset       = compiler.ResourceJumpOffset
+	CompilerResourceStringConstants  = compiler.ResourceStringConstants
+	CompilerResourceIntConstants     = compiler.ResourceIntConstants
+)
+
 // CompilerFeatureNotImplemented reports a valid construct the compiler does not
 // support yet; the interpreter may still run the script.
 type CompilerFeatureNotImplemented = compiler.FeatureNotImplemented
