@@ -509,12 +509,12 @@ func repeatScript(header func(n int) string, line string, n int) string {
 	return b.String()
 }
 
-func varsHeader(typ, prefix string) func(n int) string {
+func varsHeader(decl string) func(n int) string {
 	return func(n int) string {
 		var b strings.Builder
 		b.WriteString("vars {\n")
 		for i := range n {
-			fmt.Fprintf(&b, "  %s $%s%d\n", typ, prefix, i)
+			fmt.Fprintf(&b, "  "+decl+"\n", i)
 		}
 		b.WriteString("}\n")
 		return b.String()
@@ -535,16 +535,16 @@ func TestCompilerCapacityErrorsAreClassifiable(t *testing.T) {
 		{
 			name: "string register bank",
 			script: func(n int) string {
-				return repeatScript(varsHeader("account", "a"), "send [USD 1] ( source = $a%d destination = @out )\n", n)
+				return repeatScript(varsHeader(`account $a%[1]d = meta(@m, "a%[1]d")`), "send [USD 1] ( source = $a%d destination = @out )\n", n)
 			},
-			under:    253,
-			over:     254,
+			under:    252,
+			over:     253,
 			sentinel: ir.ErrRegisterBankOverflow,
 		},
 		{
 			name: "int register bank",
 			script: func(n int) string {
-				return repeatScript(varsHeader("number", "n"), "send [USD $n%d] ( source = @world destination = @out )\n", n)
+				return repeatScript(varsHeader(`number $n%[1]d = meta(@m, "n%[1]d")`), "send [USD $n%d] ( source = @world destination = @out )\n", n)
 			},
 			under:    252,
 			over:     253,
