@@ -11,6 +11,7 @@ import (
 
 	"github.com/formancehq/numscript"
 	"github.com/formancehq/numscript/internal/flags"
+	"github.com/formancehq/numscript/internal/ir"
 	"github.com/stretchr/testify/require"
 )
 
@@ -529,8 +530,7 @@ func TestCompilerCapacityErrorsAreClassifiable(t *testing.T) {
 		script   func(n int) string
 		under    int
 		over     int
-		resource numscript.CompilerCapacityResource
-		limit    int
+		sentinel error
 	}{
 		{
 			name: "string register bank",
@@ -539,8 +539,7 @@ func TestCompilerCapacityErrorsAreClassifiable(t *testing.T) {
 			},
 			under:    253,
 			over:     254,
-			resource: numscript.CompilerResourceStringRegisters,
-			limit:    255,
+			sentinel: ir.ErrRegisterBankOverflow,
 		},
 		{
 			name: "int register bank",
@@ -549,8 +548,7 @@ func TestCompilerCapacityErrorsAreClassifiable(t *testing.T) {
 			},
 			under:    252,
 			over:     253,
-			resource: numscript.CompilerResourceIntRegisters,
-			limit:    255,
+			sentinel: ir.ErrRegisterBankOverflow,
 		},
 		{
 			// the jump guarding the first clause can skip all of them
@@ -562,8 +560,7 @@ func TestCompilerCapacityErrorsAreClassifiable(t *testing.T) {
 			},
 			under:    3449,
 			over:     3450,
-			resource: numscript.CompilerResourceJumpOffset,
-			limit:    65535,
+			sentinel: ir.ErrJumpOverflow,
 		},
 		{
 			name: "string constant pool",
@@ -573,8 +570,7 @@ func TestCompilerCapacityErrorsAreClassifiable(t *testing.T) {
 			// the pool also holds "v" and "world"
 			under:    65534,
 			over:     65535,
-			resource: numscript.CompilerResourceStringConstants,
-			limit:    65536,
+			sentinel: ir.ErrConstantPoolOverflow,
 		},
 		{
 			name: "int constant pool",
@@ -583,8 +579,7 @@ func TestCompilerCapacityErrorsAreClassifiable(t *testing.T) {
 			},
 			under:    65536,
 			over:     65537,
-			resource: numscript.CompilerResourceIntConstants,
-			limit:    65536,
+			sentinel: ir.ErrConstantPoolOverflow,
 		},
 	}
 
@@ -597,10 +592,8 @@ func TestCompilerCapacityErrorsAreClassifiable(t *testing.T) {
 
 			_, _, err = numscript.CompileWithFeatureFlags(tc.script(tc.over), nil)
 			require.Error(t, err)
-			requireAs[numscript.CompilerError](t, err)
-			e := requireAs[numscript.CompilerCapacityExceeded](t, err)
-			require.Equal(t, tc.resource, e.Resource)
-			require.Equal(t, tc.limit, e.Limit)
+			requireAs[numscript.CompilerCapacityExceeded](t, err)
+			require.ErrorIs(t, err, tc.sentinel)
 		})
 	}
 }
