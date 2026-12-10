@@ -51,7 +51,7 @@ func runVM(ctx context.Context, script string, vars map[string]string, balances 
 		return SideResult{
 			CompileErr:       err.Error(),
 			RegisterOverflow: errors.Is(err, ir.ErrRegisterBankOverflow),
-			JumpOverflow:     errors.Is(err, ir.ErrJumpOverflow),
+			ProgramTooLarge:  errors.Is(err, ir.ErrProgramTooLarge),
 		}
 	}
 

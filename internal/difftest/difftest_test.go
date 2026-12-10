@@ -80,8 +80,8 @@ func TestCompareStillToleratesAPlainRejection(t *testing.T) {
 // An a-side compile rejection is a mismatch (the vm refusing a script another
 // engine ran), with two named exceptions, both fail-closed capacity bounds of
 // the bytecode encoding that a pathological generated script can exceed: the
-// register bank (ir.ErrRegisterBankOverflow) and the forward offset a jump
-// can address (ir.ErrJumpOverflow). Tolerated and counted; every
+// register bank (ir.ErrRegisterBankOverflow) and the instruction count a jump
+// target can address (ir.ErrProgramTooLarge). Tolerated and counted; every
 // other a-side rejection stays flagged.
 func TestCompareToleratesOnlyTheCapacityRejections(t *testing.T) {
 	overflow := difftest.SideResult{CompileErr: "register bank overflow: ...", RegisterOverflow: true}
@@ -89,9 +89,9 @@ func TestCompareToleratesOnlyTheCapacityRejections(t *testing.T) {
 		t.Fatalf("expected the register-capacity tolerance, got %+v", v)
 	}
 
-	jumpOverflow := difftest.SideResult{CompileErr: "jump overflow: ...", JumpOverflow: true}
-	if v := difftest.Compare(jumpOverflow, difftest.SideResult{}, "vm", "oracle"); v.Mismatch || v.Tolerated != "vm jump overflow" {
-		t.Fatalf("expected the jump-overflow tolerance, got %+v", v)
+	tooLarge := difftest.SideResult{CompileErr: "program too large: ...", ProgramTooLarge: true}
+	if v := difftest.Compare(tooLarge, difftest.SideResult{}, "vm", "oracle"); v.Mismatch || v.Tolerated != "vm program size" {
+		t.Fatalf("expected the program-size tolerance, got %+v", v)
 	}
 
 	plain := difftest.SideResult{CompileErr: "no such feature"}
@@ -130,9 +130,9 @@ func TestCompareEnginesHasNoOracleTolerances(t *testing.T) {
 		if v := difftest.CompareEngines(overflow, ran); v.Mismatch || v.Tolerated != "vm register capacity" {
 			t.Fatalf("expected the register-capacity tolerance, got %+v", v)
 		}
-		jumpOverflow := difftest.SideResult{CompileErr: "jump overflow: ...", JumpOverflow: true}
-		if v := difftest.CompareEngines(jumpOverflow, ran); v.Mismatch || v.Tolerated != "vm jump overflow" {
-			t.Fatalf("expected the jump-overflow tolerance, got %+v", v)
+		tooLarge := difftest.SideResult{CompileErr: "program too large: ...", ProgramTooLarge: true}
+		if v := difftest.CompareEngines(tooLarge, ran); v.Mismatch || v.Tolerated != "vm program size" {
+			t.Fatalf("expected the program-size tolerance, got %+v", v)
 		}
 	})
 
