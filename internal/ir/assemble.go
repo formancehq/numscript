@@ -18,11 +18,10 @@ const maxReg = 0xFF
 // engine, not a semantic rejection of the script.
 var ErrRegisterBankOverflow = errors.New("register bank overflow")
 
-// ErrProgramTooLarge is the assembler refusing a program whose instruction
-// stream outgrows what a jump target can address — the encoding's uint16
-// operand limit. Like ErrRegisterBankOverflow, a capacity bound of the
-// compiled engine, not a semantic rejection of the script.
-var ErrProgramTooLarge = errors.New("program too large")
+// ErrJumpOverflow is the assembler refusing a jump whose forward offset does
+// not fit the encoding's uint16 operand. Like ErrRegisterBankOverflow, a
+// capacity bound of the compiled engine, not a semantic rejection of the script.
+var ErrJumpOverflow = errors.New("jump overflow")
 
 // regPool assigns each virtual Reg a physical bank index (0..maxReg-1),
 // reusing an index once its Reg's last reference has been processed.
@@ -164,7 +163,7 @@ type assembler struct {
 	instructions []vm.Instruction
 
 	patches []patch
-	labels  map[Label]uint16
+	labels  map[Label]int
 
 	// one register bank per VM register bank
 	ints     regPool
@@ -181,7 +180,7 @@ type assembler struct {
 // comment), real allocating ones (seeded with lastUse) otherwise.
 func newAssembler(lastUse *regUsage) *assembler {
 	a := &assembler{
-		labels: map[Label]uint16{},
+		labels: map[Label]int{},
 
 		intsPool: newConstPool(func(i big.Int) string {
 			return i.String()
@@ -269,11 +268,16 @@ func Assemble(instrs []Instr) (vm.Program, error) {
 		}
 
 		next := patch.index + 1
-		if int(labelIndex) < next {
+		if labelIndex < next {
 			return vm.Program{}, fmt.Errorf("backward jump to label `%s`: jumps must go forward", string(patch.Label))
 		}
 
-		a.instructions[patch.index] = patch.getInstruction(uint16(int(labelIndex) - next))
+		delta := labelIndex - next
+		if delta > math.MaxUint16 {
+			return vm.Program{}, fmt.Errorf("%w: jump to label `%s` spans %d instructions, more than %d", ErrJumpOverflow, string(patch.Label), delta, math.MaxUint16)
+		}
+
+		a.instructions[patch.index] = patch.getInstruction(uint16(delta))
 	}
 
 	return vm.Program{
@@ -1032,15 +1036,10 @@ func (i LoadVar) assemble(a *assembler) error {
 }
 
 func (i LabelMarker) assemble(a *assembler) error {
-	l := len(a.instructions)
-	if l > math.MaxUint16 {
-		return fmt.Errorf("%w: a label sits past instruction %d, the most a jump target can address", ErrProgramTooLarge, math.MaxUint16)
-	}
-
 	if _, ok := a.labels[i.Label]; ok {
 		return fmt.Errorf("duplicate label declaration of `%s`", string(i.Label))
 	}
-	a.labels[i.Label] = uint16(l)
+	a.labels[i.Label] = len(a.instructions)
 
 	return nil
 }
