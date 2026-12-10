@@ -323,7 +323,7 @@ func (st *state) compileExpr(expr parser.ValueExpr) (ir.Reg, CompilerError) {
 		return acc, nil
 
 	case *parser.Variable:
-		v, ok := st.vars[expr.Name]
+		v, ok := st.lookupVar(expr.Name)
 		if !ok {
 			return 0, UnboundVar{Range: expr.Range, Var: expr.Name}
 		}
@@ -458,7 +458,7 @@ func (st *state) compileMonetaryExpr(expr parser.ValueExpr) (monetaryValue, Comp
 		return monetaryValue{Asset: assetReg, Amount: amtReg}, nil
 
 	case *parser.Variable:
-		v, ok := st.vars[expr.Name]
+		v, ok := st.lookupVar(expr.Name)
 		if !ok {
 			return monetaryValue{}, UnboundVar{Range: expr.Range, Var: expr.Name}
 		}
@@ -578,7 +578,7 @@ func (st *state) compileMonetaryFnCall(expr *parser.FnCall, isVarOrigin bool) (m
 func (st *state) compileAccountExpr(expr parser.ValueExpr) (accountValue, CompilerError) {
 	switch expr := expr.(type) {
 	case *parser.Variable:
-		v, ok := st.vars[expr.Name]
+		v, ok := st.lookupVar(expr.Name)
 		if !ok {
 			return accountValue{}, UnboundVar{Range: expr.Range, Var: expr.Name}
 		}
@@ -1502,51 +1502,75 @@ func (st *state) compileMetaVar(decl parser.VarDeclaration, fnCall *parser.FnCal
 	return nil
 }
 
-// TODO review AI blob
 func (st *state) compileExternalVar(decl parser.VarDeclaration) CompilerError {
 	name := decl.Name.Name
 	st.varDecls = append(st.varDecls, varDecl{name: name, typ: decl.Type.Name})
 
+	ext := externalVar{typ: decl.Type.Name}
 	switch decl.Type.Name {
 	case typecheck.TypeNumber:
-		st.vars[name] = scalarValue(st.loadIntVar())
+		ext.intIndex = st.nextIntVar
+		st.nextIntVar++
 
 	case typecheck.TypeString, typecheck.TypeAsset, typecheck.TypeAccount:
-		st.vars[name] = scalarValue(st.loadStrVar())
+		ext.strIndex = st.nextStrVar
+		st.nextStrVar++
 
 	case typecheck.TypePortion:
-		num := st.loadIntVar()
-		den := st.loadIntVar()
-		st.vars[name] = scalarValue(st.PushWithDest(func(dest ir.Reg) ir.Instr {
+		ext.intIndex = st.nextIntVar
+		st.nextIntVar += 2
+
+	case typecheck.TypeMonetary:
+		ext.strIndex = st.nextStrVar
+		st.nextStrVar++
+		ext.intIndex = st.nextIntVar
+		st.nextIntVar++
+
+	default:
+		return UnsupportedNode{Range: decl.Type.Range, Node: decl.Type.Name}
+	}
+
+	st.vars[name] = st.loadExternalVar(ext)
+	return nil
+}
+
+func (st *state) lookupVar(name string) (value, bool) {
+	v, ok := st.vars[name]
+	return v, ok
+}
+
+func (st *state) loadExternalVar(ext externalVar) value {
+	switch ext.typ {
+	case typecheck.TypeNumber:
+		return scalarValue(st.loadIntVar(ext.intIndex))
+
+	case typecheck.TypePortion:
+		num := st.loadIntVar(ext.intIndex)
+		den := st.loadIntVar(ext.intIndex + 1)
+		return scalarValue(st.PushWithDest(func(dest ir.Reg) ir.Instr {
 			return ir.BinaryOp{Op: ir.OpMakePortion{}, Left: num, Right: den, Dest: dest}
 		}))
 
 	case typecheck.TypeMonetary:
 		// the vars payload already carries a monetary as two scalars, so the pair
 		// is the value — nothing to assemble
-		asset := st.loadStrVar()
-		amount := st.loadIntVar()
-		st.vars[name] = monValue(monetaryValue{Asset: asset, Amount: amount})
+		asset := st.loadStrVar(ext.strIndex)
+		amount := st.loadIntVar(ext.intIndex)
+		return monValue(monetaryValue{Asset: asset, Amount: amount})
 
 	default:
-		return UnsupportedNode{Range: decl.Type.Range, Node: decl.Type.Name}
+		return scalarValue(st.loadStrVar(ext.strIndex))
 	}
-
-	return nil
 }
 
-func (st *state) loadIntVar() ir.Reg {
-	index := uint16(st.nextIntVar)
-	st.nextIntVar++
+func (st *state) loadIntVar(index int) ir.Reg {
 	return st.PushWithDest(func(dest ir.Reg) ir.Instr {
-		return ir.LoadVar{Dest: dest, Typ: ir.VarInt{}, Index: index}
+		return ir.LoadVar{Dest: dest, Typ: ir.VarInt{}, Index: uint16(index)}
 	})
 }
 
-func (st *state) loadStrVar() ir.Reg {
-	index := uint16(st.nextStrVar)
-	st.nextStrVar++
+func (st *state) loadStrVar(index int) ir.Reg {
 	return st.PushWithDest(func(dest ir.Reg) ir.Instr {
-		return ir.LoadVar{Dest: dest, Typ: ir.VarStr{}, Index: index}
+		return ir.LoadVar{Dest: dest, Typ: ir.VarStr{}, Index: uint16(index)}
 	})
 }
