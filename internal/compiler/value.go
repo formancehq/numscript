@@ -29,6 +29,8 @@ type value struct {
 	Reg ir.Reg
 	Mon *monetaryValue
 	Acc *accountValue
+	// set instead of the others for an external var: lookupVar loads it
+	External *externalVar
 }
 
 func scalarValue(r ir.Reg) value { return value{Reg: r} }

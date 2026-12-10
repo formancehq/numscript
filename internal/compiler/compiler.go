@@ -59,6 +59,10 @@ type state struct {
 
 	// holds worldAccount; see pullFromAccount
 	worldReg ir.Reg
+
+	// see lookupVar
+	loadedVars []loadedVar
+	firstJump  map[ir.Label]int
 }
 
 // The unbounded account. The VM knows nothing about it: a source account is a
@@ -1357,7 +1361,7 @@ func compileProgramToIR(program parser.Program, featureFlags map[string]struct{}
 		flagSet[flag.String] = struct{}{}
 	}
 
-	st := state{vars: map[string]value{}, exprTypes: tc.ExprTypes, featureFlags: flagSet}
+	st := state{vars: map[string]value{}, firstJump: map[ir.Label]int{}, exprTypes: tc.ExprTypes, featureFlags: flagSet}
 
 	// loaded once, up front, so that it dominates every pullFromAccount branch
 	// regardless of the jumps those branches sit between
@@ -1530,13 +1534,71 @@ func (st *state) compileExternalVar(decl parser.VarDeclaration) CompilerError {
 		return UnsupportedNode{Range: decl.Type.Range, Node: decl.Type.Name}
 	}
 
-	st.vars[name] = st.loadExternalVar(ext)
+	st.vars[name] = value{External: &ext}
 	return nil
 }
 
+// maxLoadedVars bounds how many external vars lookupVar keeps loaded, and so
+// how many registers they hold at once.
+const maxLoadedVars = 16
+
+type loadedVar struct {
+	name string
+	val  value
+	pos  int // instruction index of the load's first instruction
+}
+
+// lookupVar loads an external var at its first use rather than up front, so a
+// script can declare more vars than a register bank holds. The most recently
+// used loads are reused; a var evicted from them is loaded again at its next
+// use.
 func (st *state) lookupVar(name string) (value, bool) {
 	v, ok := st.vars[name]
-	return v, ok
+	if !ok || v.External == nil {
+		return v, ok
+	}
+
+	for i, l := range st.loadedVars {
+		if l.name == name {
+			st.loadedVars = append(slices.Delete(st.loadedVars, i, i+1), l)
+			return l.val, true
+		}
+	}
+
+	if len(st.loadedVars) == maxLoadedVars {
+		st.loadedVars = slices.Delete(st.loadedVars, 0, 1)
+	}
+	l := loadedVar{name: name, pos: len(st.Instrs())}
+	l.val = st.loadExternalVar(*v.External)
+	st.loadedVars = append(st.loadedVars, l)
+	return l.val, true
+}
+
+// Push tracks jumps and labels for lookupVar: a load can be reused after a label
+// only if it ran before the first jump there, so that every path into the label
+// went through it.
+func (st *state) Push(instr ir.Instr) {
+	switch instr := instr.(type) {
+	case ir.Jmp:
+		st.noteJump(instr.Target)
+	case ir.JmpIfTrue:
+		st.noteJump(instr.Target)
+	case ir.JmpIfFalse:
+		st.noteJump(instr.Target)
+	case ir.LabelMarker:
+		if jump, ok := st.firstJump[instr.Label]; ok {
+			st.loadedVars = slices.DeleteFunc(st.loadedVars, func(l loadedVar) bool {
+				return l.pos > jump
+			})
+		}
+	}
+	st.Builder.Push(instr)
+}
+
+func (st *state) noteJump(target ir.Label) {
+	if _, ok := st.firstJump[target]; !ok {
+		st.firstJump[target] = len(st.Instrs())
+	}
 }
 
 func (st *state) loadExternalVar(ext externalVar) value {

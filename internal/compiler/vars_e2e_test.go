@@ -2,7 +2,9 @@ package compiler_test
 
 import (
 	"context"
+	"fmt"
 	"math/big"
+	"strings"
 	"testing"
 
 	"github.com/formancehq/numscript/internal/compiler"
@@ -151,4 +153,85 @@ func TestVarsEncoder_ErrorsPerType(t *testing.T) {
 			require.ErrorContains(t, err, tc.msg)
 		})
 	}
+}
+
+// Every var is used in both passes, so all of them would be live at once
+// between the two if they were loaded up front.
+func TestE2E_MoreExternalVarsThanRegisters(t *testing.T) {
+	const n = 400
+
+	var src strings.Builder
+	src.WriteString("vars {\n")
+	for i := range n {
+		fmt.Fprintf(&src, "  account $a%d\n", i)
+	}
+	src.WriteString("}\n")
+	for i := range n {
+		fmt.Fprintf(&src, "send [USD 1] ( source = @world destination = $a%d )\n", i)
+	}
+	for i := range n {
+		fmt.Fprintf(&src, "send [USD 1] ( source = $a%d destination = @out )\n", i)
+	}
+
+	parsed := parser.Parse(src.String())
+	require.Empty(t, parsed.Errors)
+
+	enc, program, err := compiler.Compile(parsed.Value, nil)
+	require.NoError(t, err)
+
+	values := map[string]string{}
+	for i := range n {
+		values[fmt.Sprintf("a%d", i)] = fmt.Sprintf("acc:%d", i)
+	}
+	vars, err := enc.Encode(values)
+	require.NoError(t, err)
+
+	machine := vm.NewVm(program)
+	res, execErr := vm.Exec(context.Background(), machine, &vars, e2eStore{balances: map[funds.PairKey]*big.Int{}})
+	require.Nil(t, execErr)
+
+	require.Len(t, res.Postings, 2*n)
+	requirePostingsEqual(t, []funds.Posting{
+		{Source: "world", Destination: "acc:0", Asset: "USD", Amount: big.NewInt(1)},
+	}, res.Postings[:1])
+	requirePostingsEqual(t, []funds.Posting{
+		{Source: "acc:399", Destination: "out", Asset: "USD", Amount: big.NewInt(1)},
+	}, res.Postings[2*n-1:])
+}
+
+// $dest is first used in the remaining clause, which is skipped when the max
+// clause takes everything: the next statement must not reuse that load.
+func TestE2E_VarFirstUsedInSkippedBranch(t *testing.T) {
+	src := `
+		vars { account $dest }
+		send [USD 5] (
+			source = @world
+			destination = {
+				max [USD 5] to @capped
+				remaining to $dest
+			}
+		)
+		send [USD 1] (
+			source = @world
+			destination = $dest
+		)
+	`
+
+	parsed := parser.Parse(src)
+	require.Empty(t, parsed.Errors)
+
+	enc, program, err := compiler.Compile(parsed.Value, nil)
+	require.NoError(t, err)
+
+	vars, err := enc.Encode(map[string]string{"dest": "alice"})
+	require.NoError(t, err)
+
+	machine := vm.NewVm(program)
+	res, execErr := vm.Exec(context.Background(), machine, &vars, e2eStore{balances: map[funds.PairKey]*big.Int{}})
+	require.Nil(t, execErr)
+
+	requirePostingsEqual(t, []funds.Posting{
+		{Source: "world", Destination: "capped", Asset: "USD", Amount: big.NewInt(5)},
+		{Source: "world", Destination: "alice", Asset: "USD", Amount: big.NewInt(1)},
+	}, res.Postings)
 }
