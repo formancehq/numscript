@@ -105,36 +105,21 @@ type (
 	// CapacityExceeded is reported when the program needs more of a bytecode
 	// resource than the encoding can address: values live at once in one
 	// register bank, instructions skipped by one forward jump, or distinct
-	// constants in one pool. Resource names it; Limit is the most a program may
-	// use. Range is the zero range: the bound applies to the program as a whole.
+	// constants in one pool. Err is the assembler's error. Range is the zero
+	// range: the bound applies to the program as a whole.
 	CapacityExceeded struct {
 		parser.Range
-		Resource CapacityResource
-		Limit    int
+		Err error
 	}
-)
-
-// CapacityResource names the bytecode resource a capacity error ran out of.
-type CapacityResource = ir.CapacityResource
-
-const (
-	ResourceStringRegisters  = ir.ResourceStringRegisters
-	ResourceIntRegisters     = ir.ResourceIntRegisters
-	ResourcePortionRegisters = ir.ResourcePortionRegisters
-	ResourceBoolRegisters    = ir.ResourceBoolRegisters
-	ResourceJumpOffset       = ir.ResourceJumpOffset
-	ResourceStringConstants  = ir.ResourceStringConstants
-	ResourceIntConstants     = ir.ResourceIntConstants
 )
 
 // capacityError lifts the assembler's capacity error into CapacityExceeded;
 // any other error is returned unchanged.
 func capacityError(err error) error {
-	var c ir.CapacityError
-	if !errors.As(err, &c) {
-		return err
+	if errors.Is(err, ir.ErrRegisterBankOverflow) || errors.Is(err, ir.ErrJumpOverflow) || errors.Is(err, ir.ErrConstantPoolOverflow) {
+		return CapacityExceeded{Err: err}
 	}
-	return CapacityExceeded{Resource: c.Resource, Limit: c.Limit}
+	return err
 }
 
 func (UnboundVar) compileError()                     {}
@@ -186,14 +171,8 @@ func (e UnsupportedNode) Error() string {
 	return fmt.Sprintf("internal error: unsupported node %#v", e.Node)
 }
 
-// CapacityExceeded keeps the assembler's message and unwraps to its sentinel
-// (ir.ErrRegisterBankOverflow, ir.ErrJumpOverflow or
-// ir.ErrConstantPoolOverflow, by resource).
-func (e CapacityExceeded) Error() string { return e.capacity().Error() }
-func (e CapacityExceeded) Unwrap() error { return e.capacity().Unwrap() }
-func (e CapacityExceeded) capacity() ir.CapacityError {
-	return ir.CapacityError{Resource: e.Resource, Limit: e.Limit}
-}
+func (e CapacityExceeded) Error() string { return e.Err.Error() }
+func (e CapacityExceeded) Unwrap() error { return e.Err }
 
 var (
 	_ CompilerError = (*UnboundVar)(nil)
