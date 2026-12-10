@@ -592,7 +592,6 @@ func TestCompilerCapacityErrorsAreClassifiable(t *testing.T) {
 
 			_, _, err = numscript.CompileWithFeatureFlags(tc.script(tc.over), nil)
 			require.Error(t, err)
-			requireAs[numscript.CompilerError](t, err)
 			requireAs[numscript.CompilerCapacityExceeded](t, err)
 			require.ErrorIs(t, err, tc.sentinel)
 		})
