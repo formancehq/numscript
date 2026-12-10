@@ -213,16 +213,14 @@ type (
 	CompilerInvalidFeature                 = compiler.InvalidFeature
 )
 
-// Compiler errors reporting a script that exceeds a capacity bound of the
-// bytecode encoding. They are deterministic: the same script always fails the
+// CompilerCapacityExceeded reports a script that exceeds a capacity bound of
+// the bytecode encoding. It is deterministic: the same script always fails the
 // same way. Resource and Limit are part of the contract above; Limit is the
-// most of Resource a program may use. Their Range is the zero range, since the
+// most of Resource a program may use. Its Range is the zero range, since the
 // bound applies to the program as a whole.
 type (
-	CompilerRegisterBankOverflow = compiler.RegisterBankOverflow
-	CompilerJumpOverflow         = compiler.JumpOverflow
-	CompilerConstantPoolOverflow = compiler.ConstantPoolOverflow
-	CompilerCapacityResource     = compiler.CapacityResource
+	CompilerCapacityExceeded = compiler.CapacityExceeded
+	CompilerCapacityResource = compiler.CapacityResource
 )
 
 // The values of CompilerCapacityResource. They are stable strings, safe to

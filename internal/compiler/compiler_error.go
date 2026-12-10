@@ -102,29 +102,12 @@ type (
 		Node any
 	}
 
-	// RegisterBankOverflow is reported when the program needs more values live
-	// at once in one register bank than the bytecode's one-byte register
-	// operands can address. Resource names the bank. Range is the zero range:
-	// the bound applies to the program as a whole.
-	RegisterBankOverflow struct {
-		parser.Range
-		Resource CapacityResource
-		Limit    int
-	}
-
-	// JumpOverflow is reported when a forward jump skips more instructions
-	// than the bytecode's jump offset can address. Resource is
-	// ResourceJumpOffset. Range is the zero range.
-	JumpOverflow struct {
-		parser.Range
-		Resource CapacityResource
-		Limit    int
-	}
-
-	// ConstantPoolOverflow is reported when the program has more distinct
-	// constants of one type than a pool index can address. Resource names the
-	// pool. Range is the zero range.
-	ConstantPoolOverflow struct {
+	// CapacityExceeded is reported when the program needs more of a bytecode
+	// resource than the encoding can address: values live at once in one
+	// register bank, instructions skipped by one forward jump, or distinct
+	// constants in one pool. Resource names it; Limit is the most a program may
+	// use. Range is the zero range: the bound applies to the program as a whole.
+	CapacityExceeded struct {
 		parser.Range
 		Resource CapacityResource
 		Limit    int
@@ -144,21 +127,14 @@ const (
 	ResourceIntConstants     = ir.ResourceIntConstants
 )
 
-// capacityError lifts the assembler's capacity error into the CompilerError
-// matching its resource; any other error is returned unchanged.
+// capacityError lifts the assembler's capacity error into CapacityExceeded;
+// any other error is returned unchanged.
 func capacityError(err error) error {
 	var c ir.CapacityError
 	if !errors.As(err, &c) {
 		return err
 	}
-	switch c.Unwrap() {
-	case ir.ErrJumpOverflow:
-		return JumpOverflow{Resource: c.Resource, Limit: c.Limit}
-	case ir.ErrConstantPoolOverflow:
-		return ConstantPoolOverflow{Resource: c.Resource, Limit: c.Limit}
-	default:
-		return RegisterBankOverflow{Resource: c.Resource, Limit: c.Limit}
-	}
+	return CapacityExceeded{Resource: c.Resource, Limit: c.Limit}
 }
 
 func (UnboundVar) compileError()                     {}
@@ -173,9 +149,7 @@ func (FeatureNotImplemented) compileError()          {}
 func (ExperimentalFeature) compileError()            {}
 func (InvalidFeature) compileError()                 {}
 func (UnsupportedNode) compileError()                {}
-func (RegisterBankOverflow) compileError()           {}
-func (JumpOverflow) compileError()                   {}
-func (ConstantPoolOverflow) compileError()           {}
+func (CapacityExceeded) compileError()               {}
 
 func (e FeatureNotImplemented) Error() string {
 	return "internal error: feature not implemented: " + e.Feature
@@ -212,22 +186,12 @@ func (e UnsupportedNode) Error() string {
 	return fmt.Sprintf("internal error: unsupported node %#v", e.Node)
 }
 
-// The capacity errors keep the assembler's message and unwrap to its sentinel
-// (ir.ErrRegisterBankOverflow, ir.ErrJumpOverflow,
-// ir.ErrConstantPoolOverflow).
-func (e RegisterBankOverflow) Error() string { return e.capacity().Error() }
-func (e RegisterBankOverflow) Unwrap() error { return e.capacity().Unwrap() }
-func (e RegisterBankOverflow) capacity() ir.CapacityError {
-	return ir.CapacityError{Resource: e.Resource, Limit: e.Limit}
-}
-func (e JumpOverflow) Error() string { return e.capacity().Error() }
-func (e JumpOverflow) Unwrap() error { return e.capacity().Unwrap() }
-func (e JumpOverflow) capacity() ir.CapacityError {
-	return ir.CapacityError{Resource: e.Resource, Limit: e.Limit}
-}
-func (e ConstantPoolOverflow) Error() string { return e.capacity().Error() }
-func (e ConstantPoolOverflow) Unwrap() error { return e.capacity().Unwrap() }
-func (e ConstantPoolOverflow) capacity() ir.CapacityError {
+// CapacityExceeded keeps the assembler's message and unwraps to its sentinel
+// (ir.ErrRegisterBankOverflow, ir.ErrJumpOverflow or
+// ir.ErrConstantPoolOverflow, by resource).
+func (e CapacityExceeded) Error() string { return e.capacity().Error() }
+func (e CapacityExceeded) Unwrap() error { return e.capacity().Unwrap() }
+func (e CapacityExceeded) capacity() ir.CapacityError {
 	return ir.CapacityError{Resource: e.Resource, Limit: e.Limit}
 }
 
@@ -244,7 +208,5 @@ var (
 	_ CompilerError = (*ExperimentalFeature)(nil)
 	_ CompilerError = (*InvalidFeature)(nil)
 	_ CompilerError = (*UnsupportedNode)(nil)
-	_ CompilerError = (*RegisterBankOverflow)(nil)
-	_ CompilerError = (*JumpOverflow)(nil)
-	_ CompilerError = (*ConstantPoolOverflow)(nil)
+	_ CompilerError = (*CapacityExceeded)(nil)
 )
