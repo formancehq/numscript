@@ -48,6 +48,7 @@ var ErrConstantPoolOverflow = errors.New("constant pool overflow")
 // dest and an operand) never get aliased onto the same physical slot before
 // that instruction has finished reading them.
 type regPool struct {
+	name     string
 	scanning bool
 	curPos   int // current instruction position, set by the assembler driver
 
@@ -61,12 +62,13 @@ type regPool struct {
 	pendingFree map[Reg]struct{} // regs to free once endInstr() runs for curPos
 }
 
-func newScanRegPool() regPool {
-	return regPool{scanning: true, lastUse: map[Reg]int{}}
+func newScanRegPool(name string) regPool {
+	return regPool{name: name, scanning: true, lastUse: map[Reg]int{}}
 }
 
-func newAllocRegPool(lastUse map[Reg]int) regPool {
+func newAllocRegPool(name string, lastUse map[Reg]int) regPool {
 	return regPool{
+		name:        name,
 		lastUse:     lastUse,
 		indexByReg:  map[Reg]byte{},
 		pendingFree: map[Reg]struct{}{},
@@ -99,13 +101,15 @@ func (b *regPool) endInstr() {
 }
 
 type constPool[T any] struct {
+	name         string
 	indexByValue map[string]uint16
 	items        []T
 	toString     func(T) string
 }
 
-func newConstPool[T any](toString func(T) string) constPool[T] {
+func newConstPool[T any](name string, toString func(T) string) constPool[T] {
 	return constPool[T]{
+		name:         name,
 		indexByValue: map[string]uint16{},
 		toString:     toString,
 	}
@@ -117,7 +121,7 @@ func (p *constPool[T]) alloc(item T) (uint16, error) {
 	if !ok {
 		l := len(p.items)
 		if l > math.MaxUint16 {
-			return 0, fmt.Errorf("%w: more than %d distinct constants in one pool", ErrConstantPoolOverflow, math.MaxUint16+1)
+			return 0, fmt.Errorf("%w: more than %d %s constants", ErrConstantPoolOverflow, math.MaxUint16+1, p.name)
 		}
 		index = uint16(l)
 		p.indexByValue[strValue] = index
@@ -140,7 +144,7 @@ func (b *regPool) Index(r Reg) (byte, error) {
 			b.freeList = b.freeList[:n-1]
 		} else {
 			if b.next >= maxReg {
-				return 0, fmt.Errorf("%w: more than %d registers live at once in one bank", ErrRegisterBankOverflow, maxReg)
+				return 0, fmt.Errorf("%w: more than %d registers live at once in the %s bank", ErrRegisterBankOverflow, maxReg, b.name)
 			}
 			idx = byte(b.next)
 			b.next++
@@ -186,24 +190,24 @@ func newAssembler(lastUse *regUsage) *assembler {
 	a := &assembler{
 		labels: map[Label]int{},
 
-		intsPool: newConstPool(func(i big.Int) string {
+		intsPool: newConstPool("int", func(i big.Int) string {
 			return i.String()
 		}),
-		stringsPool: newConstPool(func(s string) string {
+		stringsPool: newConstPool("string", func(s string) string {
 			return s
 		}),
 	}
 
 	if lastUse == nil {
-		a.ints = newScanRegPool()
-		a.strings = newScanRegPool()
-		a.Portions = newScanRegPool()
-		a.bools = newScanRegPool()
+		a.ints = newScanRegPool("int")
+		a.strings = newScanRegPool("string")
+		a.Portions = newScanRegPool("portion")
+		a.bools = newScanRegPool("bool")
 	} else {
-		a.ints = newAllocRegPool(lastUse.ints)
-		a.strings = newAllocRegPool(lastUse.strings)
-		a.Portions = newAllocRegPool(lastUse.portions)
-		a.bools = newAllocRegPool(lastUse.bools)
+		a.ints = newAllocRegPool("int", lastUse.ints)
+		a.strings = newAllocRegPool("string", lastUse.strings)
+		a.Portions = newAllocRegPool("portion", lastUse.portions)
+		a.bools = newAllocRegPool("bool", lastUse.bools)
 	}
 
 	return a
