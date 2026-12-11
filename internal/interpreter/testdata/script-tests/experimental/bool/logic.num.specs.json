@@ -1,0 +1,53 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "featureFlags": ["experimental-bool"],
+  "testCases": [
+    {
+      "it": "x=true, y=true",
+      "variables": { "x": "true", "y": "true" },
+      "expect.txMetadata": [
+        { "key": "and", "value": "true" },
+        { "key": "or", "value": "true" },
+        { "key": "not", "value": "false" },
+        { "key": "eq", "value": "true" },
+        { "key": "neq", "value": "false" }
+      ]
+    }
+,
+    {
+      "it": "x=true, y=false",
+      "variables": { "x": "true", "y": "false" },
+      "expect.txMetadata": [
+        { "key": "and", "value": "false" },
+        { "key": "or", "value": "true" },
+        { "key": "not", "value": "false" },
+        { "key": "eq", "value": "false" },
+        { "key": "neq", "value": "true" }
+      ]
+    }
+,
+    {
+      "it": "x=false, y=true",
+      "variables": { "x": "false", "y": "true" },
+      "expect.txMetadata": [
+        { "key": "and", "value": "false" },
+        { "key": "or", "value": "true" },
+        { "key": "not", "value": "true" },
+        { "key": "eq", "value": "false" },
+        { "key": "neq", "value": "true" }
+      ]
+    }
+,
+    {
+      "it": "x=false, y=false",
+      "variables": { "x": "false", "y": "false" },
+      "expect.txMetadata": [
+        { "key": "and", "value": "false" },
+        { "key": "or", "value": "false" },
+        { "key": "not", "value": "true" },
+        { "key": "eq", "value": "true" },
+        { "key": "neq", "value": "false" }
+      ]
+    }
+  ]
+}

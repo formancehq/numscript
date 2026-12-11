@@ -1,0 +1,16 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "featureFlags": ["experimental-bool", "experimental-scoped-function"],
+  "testCases": [
+    {
+      "it": "compares both the name and the scope",
+      "variables": { "plain": "alice" },
+      "expect.txMetadata": [
+        { "key": "same_scope", "value": "true" },
+        { "key": "other_scope", "value": "false" },
+        { "key": "scoped_vs_plain", "value": "false" },
+        { "key": "empty_scope_vs_plain", "value": "true" }
+      ]
+    }
+  ]
+}

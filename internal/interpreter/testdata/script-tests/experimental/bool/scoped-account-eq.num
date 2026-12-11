@@ -1,0 +1,12 @@
+vars {
+  account $plain
+  account $s1 = scoped(@alice, "x")
+  account $s2 = scoped(@alice, "x")
+  account $other = scoped(@alice, "y")
+  account $empty = scoped(@alice, "")
+}
+
+set_tx_meta("same_scope", $s1 == $s2)
+set_tx_meta("other_scope", $s1 == $other)
+set_tx_meta("scoped_vs_plain", $s1 == $plain)
+set_tx_meta("empty_scope_vs_plain", $empty == $plain)

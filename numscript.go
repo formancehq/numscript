@@ -103,6 +103,7 @@ type (
 	InvalidScope                            = interpreter.InvalidScope
 	InvalidMonetaryLiteral                  = interpreter.InvalidMonetaryLiteral
 	InvalidNumberLiteral                    = interpreter.InvalidNumberLiteral
+	InvalidBoolLiteral                      = interpreter.InvalidBoolLiteral
 	BadPortionParsingErr                    = interpreter.BadPortionParsingErr
 	MismatchedCurrencyError                 = interpreter.MismatchedCurrencyError
 	DivideByZero                            = interpreter.DivideByZero

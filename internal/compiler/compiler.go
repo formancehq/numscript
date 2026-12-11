@@ -343,6 +343,9 @@ func (st *state) compileExpr(expr parser.ValueExpr) (ir.Reg, CompilerError) {
 		})
 
 	case *parser.BinaryInfix:
+		if reg, ok, err := st.compileBoolInfix(expr); ok {
+			return reg, err
+		}
 		leftReg, err := st.compileExpr(expr.Left)
 		if err != nil {
 			return 0, err
@@ -382,6 +385,16 @@ func (st *state) compileExpr(expr parser.ValueExpr) (ir.Reg, CompilerError) {
 			return st.pushInstructionWithDestErr(func(dest ir.Reg) ir.Instr {
 				return ir.UnaryOp{Op: ir.OpNegInt{}, Arg: argReg, Dest: dest}
 			})
+
+		case parser.PrefixOperatorNot:
+			if err := st.checkFeatureFlag(expr.Range, flags.ExperimentalBool); err != nil {
+				return 0, err
+			}
+			argReg, err := st.compileExpr(expr.Expr)
+			if err != nil {
+				return 0, err
+			}
+			return st.not(argReg), nil
 
 		default:
 			return 0, UnsupportedNode{Range: expr.Range, Node: expr.Operator}
@@ -1335,6 +1348,8 @@ func (st *state) compileMetaValue(expr parser.ValueExpr) (ir.Reg, CompilerError)
 		return st.PushWithDest(func(dest ir.Reg) ir.Instr {
 			return ir.UnaryOp{Op: ir.OpPortionToString{}, Arg: r, Dest: dest}
 		}), nil
+	case typecheck.TypeBool:
+		return st.boolToString(r), nil
 	default:
 		return 0, CannotCastToString{Range: expr.GetRange(), Type: st.exprTypes[expr]}
 	}
@@ -1390,6 +1405,11 @@ func compileProgramToIR(program parser.Program, featureFlags map[string]struct{}
 }
 
 func (st *state) compileVarDeclaration(decl parser.VarDeclaration) CompilerError {
+	if decl.Type.Name == typecheck.TypeBool {
+		if err := st.checkFeatureFlag(decl.Type.Range, flags.ExperimentalBool); err != nil {
+			return err
+		}
+	}
 	if decl.Origin == nil {
 		return st.compileExternalVar(decl)
 	}
@@ -1492,6 +1512,8 @@ func (st *state) compileMetaVar(decl parser.VarDeclaration, fnCall *parser.FnCal
 		typ = ir.MetaInt{}
 	case typecheck.TypePortion:
 		typ = ir.MetaPortion{}
+	case typecheck.TypeBool:
+		typ = ir.MetaBool{}
 	default:
 		return UnsupportedNode{Range: decl.Type.Range, Node: decl.Type.Name}
 	}
@@ -1513,6 +1535,14 @@ func (st *state) compileExternalVar(decl parser.VarDeclaration) CompilerError {
 
 	case typecheck.TypeString, typecheck.TypeAsset, typecheck.TypeAccount:
 		st.vars[name] = scalarValue(st.loadStrVar())
+
+	case typecheck.TypeBool:
+		// the vars payload carries a bool as an int, 1 for true and 0 for false
+		raw := st.loadIntVar()
+		isZero := st.PushWithDest(func(dest ir.Reg) ir.Instr {
+			return ir.UnaryOp{Op: ir.OpIsZero{}, Arg: raw, Dest: dest}
+		})
+		st.vars[name] = scalarValue(st.not(isZero))
 
 	case typecheck.TypePortion:
 		num := st.loadIntVar()

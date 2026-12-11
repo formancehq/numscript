@@ -104,3 +104,12 @@ func (res *CheckResult) requireVersion(
 		}
 	}
 }
+
+func (res *CheckResult) checkBoolVersion(rng parser.Range) {
+	res.requireVersion(rng,
+		VersionClause{
+			Version:     parser.NewVersionInterpreter(0, 0, 26),
+			FeatureFlag: flags.ExperimentalBool,
+		},
+	)
+}

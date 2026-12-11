@@ -879,6 +879,14 @@ func (MetaPortion) assembleMeta(a *assembler, dest, account, key Reg, scope *Reg
 	return a.emitMeta(vm.Op_MetaPortion, d, account, key, scope)
 }
 
+func (MetaBool) assembleMeta(a *assembler, dest, account, key Reg, scope *Reg) error {
+	d, err := a.boolReg(dest)
+	if err != nil {
+		return err
+	}
+	return a.emitMeta(vm.Op_MetaBool, d, account, key, scope)
+}
+
 func (i MetaVar) assemble(a *assembler) error {
 	return i.Typ.assembleMeta(a, i.Dest, i.Account, i.Key, i.Scope)
 }

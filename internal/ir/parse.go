@@ -427,8 +427,10 @@ func (t *transformer) transformCall(s *syntax.InstrStmt) (Instr, *Error) {
 			typ = MetaInt{}
 		case "portion":
 			typ = MetaPortion{}
+		case "bool":
+			typ = MetaBool{}
 		default:
-			return nil, &Error{Range: s.Call.Range, Msg: fmt.Sprintf("meta: expected type parameter str, int or portion, got %q", typeParam)}
+			return nil, &Error{Range: s.Call.Range, Msg: fmt.Sprintf("meta: expected type parameter str, int, portion or bool, got %q", typeParam)}
 		}
 		instr = MetaVar{Dest: dest(), Typ: typ, Account: ap.reg(), Key: ap.reg(), Scope: ap.optLabeledReg("scope")}
 
