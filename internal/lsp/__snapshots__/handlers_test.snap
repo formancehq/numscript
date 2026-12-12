@@ -149,3 +149,87 @@
  "uri": "example.num"
 }
 ---
+
+
+[TestCompletionVariable - 1]
+{
+ "isIncomplete": false,
+ "items": [
+  {
+   "detail": "account",
+   "filterText": "$src",
+   "insertTextFormat": 1,
+   "kind": 6,
+   "label": "$src",
+   "sortText": "0000",
+   "textEdit": {
+    "newText": "$src",
+    "range": {
+     "end": {
+      "character": 13,
+      "line": 7
+     },
+     "start": {
+      "character": 12,
+      "line": 7
+     }
+    }
+   }
+  },
+  {
+   "detail": "monetary",
+   "filterText": "$mon",
+   "insertTextFormat": 1,
+   "kind": 6,
+   "label": "$mon",
+   "sortText": "0001",
+   "textEdit": {
+    "newText": "$mon",
+    "range": {
+     "end": {
+      "character": 13,
+      "line": 7
+     },
+     "start": {
+      "character": 12,
+      "line": 7
+     }
+    }
+   }
+  }
+ ]
+}
+---
+
+[TestCompletionFunction - 1]
+{
+ "isIncomplete": false,
+ "items": [
+  {
+   "detail": "balance(account, asset) -\u003e monetary",
+   "documentation": {
+    "kind": "plaintext",
+    "value": "fetch account balance"
+   },
+   "filterText": "balance",
+   "insertTextFormat": 2,
+   "kind": 3,
+   "label": "balance",
+   "sortText": "0000",
+   "textEdit": {
+    "newText": "balance($0)",
+    "range": {
+     "end": {
+      "character": 22,
+      "line": 2
+     },
+     "start": {
+      "character": 19,
+      "line": 2
+     }
+    }
+   }
+  }
+ ]
+}
+---

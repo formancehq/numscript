@@ -195,6 +195,73 @@ func (state *State) handleCodeAction(params protocol.CodeActionParams) []protoco
 	return actions
 }
 
+// handleCompletion completes expressions (variables and functions) and
+// statements (statement functions and keywords).
+//
+// Note that it works on doc.Text, not on doc.CheckResult: the stored result
+// was computed on the text as it is, where `$` or `bal` alone is a syntax
+// error and has no node. analysis.CompleteAt checks a temporary copy of the
+// text with a placeholder at the cursor instead (see completion.go).
+func (state *State) handleCompletion(params protocol.CompletionParams) *protocol.CompletionList {
+	doc, ok := state.documents.Get(params.TextDocument.URI)
+	if !ok {
+		return nil
+	}
+
+	res := analysis.CompleteAt(doc.Text, fromLspPosition(params.Position))
+	if res == nil {
+		return nil
+	}
+
+	items := make([]protocol.CompletionItem, 0, len(res.Items))
+	for index, item := range res.Items {
+		lspItem := protocol.CompletionItem{
+			Label:  item.InsertText,
+			Detail: item.Detail,
+			// The server already sorted the items (expected type first):
+			// keep that order instead of the client's alphabetical one
+			SortText:   fmt.Sprintf("%04d", index),
+			FilterText: item.FilterText,
+			// Replace exactly what was typed so far (`$na`, or `bal`).
+			// Without an explicit edit, clients would replace their own
+			// notion of the current word, which may or may not include '$'.
+			TextEdit: &protocol.TextEdit{
+				Range:   *toLspRange(res.Range),
+				NewText: item.InsertText,
+			},
+			// Plain text by default: in a snippet, `$acc` would be read as
+			// a snippet variable
+			InsertTextFormat: protocol.InsertTextFormatPlainText,
+		}
+
+		if item.Docs != "" {
+			lspItem.Documentation = protocol.MarkupContent{Kind: protocol.PlainText, Value: item.Docs}
+		}
+
+		switch item.Kind {
+		case analysis.CompletionVariable:
+			lspItem.Kind = protocol.CompletionItemKindVariable
+		case analysis.CompletionKeyword:
+			lspItem.Kind = protocol.CompletionItemKindKeyword
+		case analysis.CompletionFunction:
+			lspItem.Kind = protocol.CompletionItemKindFunction
+			if item.WithParens {
+				// `balance($0)`: write the parens, and put the cursor
+				// between them
+				lspItem.TextEdit.NewText = item.InsertText + "($0)"
+				lspItem.InsertTextFormat = protocol.InsertTextFormatSnippet
+			}
+		}
+
+		items = append(items, lspItem)
+	}
+
+	return &protocol.CompletionList{
+		IsIncomplete: false,
+		Items:        items,
+	}
+}
+
 func fromLspPosition(p protocol.Position) parser.Position {
 	return parser.Position{
 		Line:      int(p.Line),
@@ -235,6 +302,9 @@ var initializeResult protocol.InitializeResult = protocol.InitializeResult{
 		DefinitionProvider:     true,
 		DocumentSymbolProvider: true,
 		CodeActionProvider:     true,
+		CompletionProvider: &protocol.CompletionOptions{
+			TriggerCharacters: []string{"$"},
+		},
 	},
 	ServerInfo: &protocol.ServerInfo{
 		Name:    "numscript-ls",
@@ -275,6 +345,9 @@ func NewConn(objStream jsonrpc2.MessageStream) *jsonrpc2.Conn {
 		}),
 		jsonrpc2.NewRequestHandler("textDocument/definition", jsonrpc2.AsyncHandling, func(p protocol.DefinitionParams, conn *jsonrpc2.Conn) any {
 			return state.handleGotoDefinition(p)
+		}),
+		jsonrpc2.NewRequestHandler("textDocument/completion", jsonrpc2.AsyncHandling, func(p protocol.CompletionParams, conn *jsonrpc2.Conn) any {
+			return state.handleCompletion(p)
 		}),
 		jsonrpc2.NewRequestHandler("textDocument/documentSymbol", jsonrpc2.AsyncHandling, func(p protocol.DocumentSymbolParams, conn *jsonrpc2.Conn) any {
 			return state.handleGetSymbols(p)
