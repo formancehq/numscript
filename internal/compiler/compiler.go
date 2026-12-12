@@ -270,9 +270,6 @@ func (st *state) compileExpr(expr parser.ValueExpr) (ir.Reg, CompilerError) {
 				})
 				parts = append(parts, dest)
 			case *parser.Variable:
-				if err := st.checkFeatureFlag(part.Range, flags.ExperimentalAccountInterpolationFlag); err != nil {
-					return 0, err
-				}
 				hasVar = true
 				// reject before compiling, so a non-castable part doesn't reach
 				// compileExpr (which only handles non-monetary expressions)
@@ -388,28 +385,16 @@ func (st *state) compileExpr(expr parser.ValueExpr) (ir.Reg, CompilerError) {
 		}
 
 	case *parser.FnCall:
-		return st.compileFnCall(expr, false)
+		return st.compileFnCall(expr)
 
 	default:
 		return 0, UnsupportedNode{Range: expr.GetRange(), Node: expr}
 	}
 }
 
-// compileFnCall takes isVarOrigin to tell apart the two positions the interpreter
-// distinguishes: a call that *is* a variable's origin expression, versus one
-// nested anywhere else (which needs the mid-script-function-call flag).
-func (st *state) compileFnCall(expr *parser.FnCall, isVarOrigin bool) (ir.Reg, CompilerError) {
-	if !isVarOrigin {
-		if err := st.checkFeatureFlag(expr.Range, flags.ExperimentalMidScriptFunctionCall); err != nil {
-			return 0, err
-		}
-	}
-
+func (st *state) compileFnCall(expr *parser.FnCall) (ir.Reg, CompilerError) {
 	switch expr.Caller.Name {
 	case builtins.GetAmount:
-		if err := st.checkFeatureFlag(expr.Range, flags.ExperimentalGetAmountFunctionFeatureFlag); err != nil {
-			return 0, err
-		}
 		mon, err := st.compileMonetaryExpr(expr.Args[0])
 		if err != nil {
 			return 0, err
@@ -417,9 +402,6 @@ func (st *state) compileFnCall(expr *parser.FnCall, isVarOrigin bool) (ir.Reg, C
 		return mon.Amount, nil
 
 	case builtins.GetAsset:
-		if err := st.checkFeatureFlag(expr.Range, flags.ExperimentalGetAssetFunctionFeatureFlag); err != nil {
-			return 0, err
-		}
 		mon, err := st.compileMonetaryExpr(expr.Args[0])
 		if err != nil {
 			return 0, err
@@ -507,22 +489,15 @@ func (st *state) compileMonetaryExpr(expr parser.ValueExpr) (monetaryValue, Comp
 		return monetaryValue{Asset: arg.Asset, Amount: amount}, nil
 
 	case *parser.FnCall:
-		return st.compileMonetaryFnCall(expr, false)
+		return st.compileMonetaryFnCall(expr)
 
 	default:
 		return monetaryValue{}, UnsupportedNode{Range: expr.GetRange(), Node: expr}
 	}
 }
 
-// compileMonetaryFnCall handles the builtins that return a monetary. isVarOrigin
-// carries the same meaning as in compileFnCall.
-func (st *state) compileMonetaryFnCall(expr *parser.FnCall, isVarOrigin bool) (monetaryValue, CompilerError) {
-	if !isVarOrigin {
-		if err := st.checkFeatureFlag(expr.Range, flags.ExperimentalMidScriptFunctionCall); err != nil {
-			return monetaryValue{}, err
-		}
-	}
-
+// compileMonetaryFnCall handles the builtins that return a monetary.
+func (st *state) compileMonetaryFnCall(expr *parser.FnCall) (monetaryValue, CompilerError) {
 	switch expr.Caller.Name {
 	case builtins.Balance:
 		acc, err := st.compileAccountExpr(expr.Args[0])
@@ -590,7 +565,7 @@ func (st *state) compileAccountExpr(expr parser.ValueExpr) (accountValue, Compil
 	case *parser.FnCall:
 		// scoped() is the only builtin whose return type is TypeAccount, so any
 		// FnCall reaching here (checked by typecheck already) must be it.
-		return st.compileScopedFnCall(expr, false)
+		return st.compileScopedFnCall(expr)
 
 	default:
 		r, err := st.compileExpr(expr)
@@ -602,15 +577,8 @@ func (st *state) compileAccountExpr(expr parser.ValueExpr) (accountValue, Compil
 }
 
 // compileScopedFnCall compiles a scoped(account, scope) call into the (name,
-// scope) pair. isVarOrigin carries the same meaning as in compileFnCall /
-// compileMonetaryFnCall: true only when this call is itself a variable's whole
-// origin expression.
-func (st *state) compileScopedFnCall(expr *parser.FnCall, isVarOrigin bool) (accountValue, CompilerError) {
-	if !isVarOrigin {
-		if err := st.checkFeatureFlag(expr.Range, flags.ExperimentalMidScriptFunctionCall); err != nil {
-			return accountValue{}, err
-		}
-	}
+// scope) pair.
+func (st *state) compileScopedFnCall(expr *parser.FnCall) (accountValue, CompilerError) {
 	if err := st.checkFeatureFlag(expr.Range, flags.ExperimentalScopedFunction); err != nil {
 		return accountValue{}, err
 	}
@@ -634,9 +602,6 @@ func (st *state) compileScopedFnCall(expr *parser.FnCall, isVarOrigin bool) (acc
 func (st *state) compileColor(colorExpr parser.ValueExpr) (*ir.Reg, CompilerError) {
 	if colorExpr == nil {
 		return nil, nil
-	}
-	if err := st.checkFeatureFlag(colorExpr.GetRange(), flags.ExperimentalAssetColors); err != nil {
-		return nil, err
 	}
 	reg, err := st.compileExpr(colorExpr)
 	if err != nil {
@@ -1398,7 +1363,7 @@ func (st *state) compileVarDeclaration(decl parser.VarDeclaration) CompilerError
 			if fnCall.Caller.Name == builtins.Meta {
 				return st.compileMetaVar(decl, fnCall)
 			}
-			mon, err := st.compileMonetaryFnCall(fnCall, true)
+			mon, err := st.compileMonetaryFnCall(fnCall)
 			if err != nil {
 				return err
 			}
@@ -1423,7 +1388,7 @@ func (st *state) compileVarDeclaration(decl parser.VarDeclaration) CompilerError
 			}
 			// scoped() is the only other builtin returning TypeAccount; a call
 			// that is the whole origin expression isn't a mid-script call.
-			acc, err := st.compileScopedFnCall(fnCall, true)
+			acc, err := st.compileScopedFnCall(fnCall)
 			if err != nil {
 				return err
 			}
@@ -1447,7 +1412,7 @@ func (st *state) compileVarDeclaration(decl parser.VarDeclaration) CompilerError
 			return st.compileMetaVar(decl, fnCall)
 		}
 		// a call that is the whole origin expression isn't a mid-script call
-		r, err = st.compileFnCall(fnCall, true)
+		r, err = st.compileFnCall(fnCall)
 	} else {
 		r, err = st.compileExpr(*decl.Origin)
 	}
