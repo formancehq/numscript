@@ -1,0 +1,9 @@
+send [USD 100] (
+  source = @world
+  destination = @alice
+)
+
+send [get_asset(balance(@alice, USD)) *] (
+  source = @alice
+  destination = @bob
+)
