@@ -112,10 +112,8 @@ send [COIN 250] (
 )`,
 		},
 		{
-			// Same root cause as above, from the other side of zero: a save of
-			// nothing on a negative balance. numscript floors the result at zero,
-			// which raises the balance from -50 to 0, so the whole overdraft is
-			// available. Ledger leaves -50 and moves 50; both engines here move 100.
+			// A save of nothing must preserve an existing negative balance.
+			// Both engines keep -50, leaving only 50 of the 100 overdraft available.
 			name: "save on a negative balance",
 			balances: map[gen.BalanceKey]*big.Int{
 				{Account: "acc0", Asset: "COIN"}: big.NewInt(-50),

@@ -1,0 +1,27 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "balances": [{ "account": "alice", "asset": "USD", "amount": -80 }],
+  "testCases": [
+    {
+      "it": "saving zero preserves debt and rejects a withdrawal beyond the overdraft limit",
+      "variables": { "reserved": "0" },
+      "expect.error.missingFunds": true
+    },
+    {
+      "it": "saving a positive amount cannot restore already used overdraft",
+      "variables": { "reserved": "1" },
+      "expect.error.missingFunds": true
+    },
+    {
+      "it": "an account with sufficient headroom can still withdraw after saving zero",
+      "variables": { "reserved": "0" },
+      "balances": [{ "account": "alice", "asset": "USD", "amount": -70 }],
+      "expect.postings": [
+        { "source": "alice", "destination": "bob", "asset": "USD", "amount": 30 }
+      ],
+      "expect.endBalances.include": [
+        { "account": "alice", "asset": "USD", "amount": -100 }
+      ]
+    }
+  ]
+}
