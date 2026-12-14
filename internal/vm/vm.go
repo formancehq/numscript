@@ -110,6 +110,7 @@ func (s fundsStoreAdapter) GetBalance(
 	return s.store.GetBalance(s.ctx, account, scope, asset, color)
 }
 
+// Exec expects vm.Program and vars to have passed VerifyWithVars; on other input it may panic.
 func Exec[S Store](
 	ctx context.Context,
 	vm *Vm,
@@ -454,9 +455,6 @@ func Exec[S Store](
 			intsRegs[instrExt.A].Set(amount)
 
 			// --- Vars
-			// TODO both crash if vars is nil (Exec called with no vars for a
-			// program that reads them), or if GetBC() >= len(vars pool) (caller
-			// passed fewer vars than the program declares).
 		case Op_LoadVarInt:
 			intsRegs[instr.A].Set(&vars.IntsPool[instr.GetBC()])
 
@@ -478,8 +476,6 @@ func Exec[S Store](
 			pc += int(instr.GetBC())
 
 		// --- consts
-		// TODO both crash if GetBC() >= len(pool), e.g. an Op_LoadInt referring to
-		// pool index 5 in a program whose ints pool has 3 entries.
 		case Op_LoadInt:
 			const_ := &intsPool[instr.GetBC()]
 			intsRegs[instr.A].Set(const_)
