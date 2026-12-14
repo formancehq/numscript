@@ -18,11 +18,14 @@ const maxReg = 0xFF
 // engine, not a semantic rejection of the script.
 var ErrRegisterBankOverflow = errors.New("register bank overflow")
 
-// ErrProgramTooLarge is the assembler refusing a program whose instruction
-// stream outgrows what a jump target can address — the encoding's uint16
-// operand limit. Like ErrRegisterBankOverflow, a capacity bound of the
-// compiled engine, not a semantic rejection of the script.
-var ErrProgramTooLarge = errors.New("program too large")
+// ErrJumpOverflow is the assembler refusing a jump whose forward offset does
+// not fit the encoding's uint16 operand. Like ErrRegisterBankOverflow, a
+// capacity bound of the compiled engine, not a semantic rejection of the script.
+var ErrJumpOverflow = errors.New("jump overflow")
+
+// ErrConstantPoolOverflow is the assembler refusing a program with more
+// distinct constants in one pool than a uint16 pool index can address.
+var ErrConstantPoolOverflow = errors.New("constant pool overflow")
 
 // regPool assigns each virtual Reg a physical bank index (0..maxReg-1),
 // reusing an index once its Reg's last reference has been processed.
@@ -45,6 +48,7 @@ var ErrProgramTooLarge = errors.New("program too large")
 // dest and an operand) never get aliased onto the same physical slot before
 // that instruction has finished reading them.
 type regPool struct {
+	name     string
 	scanning bool
 	curPos   int // current instruction position, set by the assembler driver
 
@@ -58,12 +62,13 @@ type regPool struct {
 	pendingFree map[Reg]struct{} // regs to free once endInstr() runs for curPos
 }
 
-func newScanRegPool() regPool {
-	return regPool{scanning: true, lastUse: map[Reg]int{}}
+func newScanRegPool(name string) regPool {
+	return regPool{name: name, scanning: true, lastUse: map[Reg]int{}}
 }
 
-func newAllocRegPool(lastUse map[Reg]int) regPool {
+func newAllocRegPool(name string, lastUse map[Reg]int) regPool {
 	return regPool{
+		name:        name,
 		lastUse:     lastUse,
 		indexByReg:  map[Reg]byte{},
 		pendingFree: map[Reg]struct{}{},
@@ -96,13 +101,15 @@ func (b *regPool) endInstr() {
 }
 
 type constPool[T any] struct {
+	name         string
 	indexByValue map[string]uint16
 	items        []T
 	toString     func(T) string
 }
 
-func newConstPool[T any](toString func(T) string) constPool[T] {
+func newConstPool[T any](name string, toString func(T) string) constPool[T] {
 	return constPool[T]{
+		name:         name,
 		indexByValue: map[string]uint16{},
 		toString:     toString,
 	}
@@ -114,7 +121,7 @@ func (p *constPool[T]) alloc(item T) (uint16, error) {
 	if !ok {
 		l := len(p.items)
 		if l > math.MaxUint16 {
-			return 0, fmt.Errorf("error: too many consts (overflowed the u16 len)")
+			return 0, fmt.Errorf("%w: more than %d %s constants", ErrConstantPoolOverflow, math.MaxUint16+1, p.name)
 		}
 		index = uint16(l)
 		p.indexByValue[strValue] = index
@@ -137,7 +144,7 @@ func (b *regPool) Index(r Reg) (byte, error) {
 			b.freeList = b.freeList[:n-1]
 		} else {
 			if b.next >= maxReg {
-				return 0, fmt.Errorf("%w: more than %d registers live at once in one bank", ErrRegisterBankOverflow, maxReg)
+				return 0, fmt.Errorf("%w: more than %d registers live at once in the %s bank", ErrRegisterBankOverflow, maxReg, b.name)
 			}
 			idx = byte(b.next)
 			b.next++
@@ -164,7 +171,7 @@ type assembler struct {
 	instructions []vm.Instruction
 
 	patches []patch
-	labels  map[Label]uint16
+	labels  map[Label]int
 
 	// one register bank per VM register bank
 	ints     regPool
@@ -181,23 +188,26 @@ type assembler struct {
 // comment), real allocating ones (seeded with lastUse) otherwise.
 func newAssembler(lastUse *regUsage) *assembler {
 	a := &assembler{
-		labels: map[Label]uint16{},
+		labels: map[Label]int{},
 
-		intsPool: newConstPool(func(i big.Int) string {
+		intsPool: newConstPool("int", func(i big.Int) string {
 			return i.String()
 		}),
-		stringsPool: newConstPool(func(s string) string {
+		stringsPool: newConstPool("string", func(s string) string {
 			return s
 		}),
 	}
 
 	if lastUse == nil {
-		a.ints, a.strings, a.Portions, a.bools = newScanRegPool(), newScanRegPool(), newScanRegPool(), newScanRegPool()
+		a.ints = newScanRegPool("int")
+		a.strings = newScanRegPool("string")
+		a.Portions = newScanRegPool("portion")
+		a.bools = newScanRegPool("bool")
 	} else {
-		a.ints = newAllocRegPool(lastUse.ints)
-		a.strings = newAllocRegPool(lastUse.strings)
-		a.Portions = newAllocRegPool(lastUse.portions)
-		a.bools = newAllocRegPool(lastUse.bools)
+		a.ints = newAllocRegPool("int", lastUse.ints)
+		a.strings = newAllocRegPool("string", lastUse.strings)
+		a.Portions = newAllocRegPool("portion", lastUse.portions)
+		a.bools = newAllocRegPool("bool", lastUse.bools)
 	}
 
 	return a
@@ -269,11 +279,16 @@ func Assemble(instrs []Instr) (vm.Program, error) {
 		}
 
 		next := patch.index + 1
-		if int(labelIndex) < next {
+		if labelIndex < next {
 			return vm.Program{}, fmt.Errorf("backward jump to label `%s`: jumps must go forward", string(patch.Label))
 		}
 
-		a.instructions[patch.index] = patch.getInstruction(uint16(int(labelIndex) - next))
+		delta := labelIndex - next
+		if delta > math.MaxUint16 {
+			return vm.Program{}, fmt.Errorf("%w: a jump spans more than %d instructions", ErrJumpOverflow, math.MaxUint16)
+		}
+
+		a.instructions[patch.index] = patch.getInstruction(uint16(delta))
 	}
 
 	return vm.Program{
@@ -1032,15 +1047,10 @@ func (i LoadVar) assemble(a *assembler) error {
 }
 
 func (i LabelMarker) assemble(a *assembler) error {
-	l := len(a.instructions)
-	if l > math.MaxUint16 {
-		return fmt.Errorf("%w: a label sits past instruction %d, the most a jump target can address", ErrProgramTooLarge, math.MaxUint16)
-	}
-
 	if _, ok := a.labels[i.Label]; ok {
 		return fmt.Errorf("duplicate label declaration of `%s`", string(i.Label))
 	}
-	a.labels[i.Label] = uint16(l)
+	a.labels[i.Label] = len(a.instructions)
 
 	return nil
 }

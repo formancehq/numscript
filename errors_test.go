@@ -3,12 +3,15 @@ package numscript_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"math/big"
+	"strings"
 	"testing"
 
 	"github.com/formancehq/numscript"
 	"github.com/formancehq/numscript/internal/flags"
+	"github.com/formancehq/numscript/internal/ir"
 	"github.com/stretchr/testify/require"
 )
 
@@ -242,7 +245,6 @@ func TestInterpreterErrorsAreClassifiable(t *testing.T) {
 		{
 			name:    "nested meta",
 			script:  `vars { number $x = 1 + meta(@acc, "k") }`,
-			flags:   []string{flags.ExperimentalMidScriptFunctionCall},
 			resolve: true,
 			check:   func(t *testing.T, err error) { requireAs[numscript.InvalidNestedMeta](t, err) },
 		},
@@ -250,13 +252,12 @@ func TestInterpreterErrorsAreClassifiable(t *testing.T) {
 			name:   "cannot cast to string",
 			script: `vars { monetary $m } set_tx_meta("k", @acc:$m)`,
 			vars:   numscript.VariablesMap{"m": "USD/2 10"},
-			flags:  []string{flags.ExperimentalAccountInterpolationFlag},
 			check:  func(t *testing.T, err error) { requireAs[numscript.CannotCastToString](t, err) },
 		},
 		{
 			name:   "cannot cast scoped account to string",
 			script: `vars { account $s = scoped(@a, "s") } set_tx_meta("k", @foo:$s)`,
-			flags:  []string{flags.ExperimentalScopedFunction, flags.ExperimentalAccountInterpolationFlag},
+			flags:  []string{flags.ExperimentalScopedFunction},
 			check: func(t *testing.T, err error) {
 				e := requireAs[numscript.CannotCastScopedAccountToString](t, err)
 				require.Equal(t, "a", e.Account)
@@ -285,7 +286,6 @@ func TestInterpreterErrorsAreClassifiable(t *testing.T) {
 		{
 			name:   "invalid color",
 			script: `send [USD 1] ( source = @a \ "red" allowing unbounded overdraft destination = @b )`,
-			flags:  []string{flags.ExperimentalAssetColors},
 			check: func(t *testing.T, err error) {
 				require.Equal(t, "red", requireAs[numscript.InvalidColor](t, err).Color)
 			},
@@ -435,13 +435,11 @@ func TestCompilerErrorsAreClassifiable(t *testing.T) {
 		{
 			name:   "meta outside a variable origin",
 			script: `set_tx_meta("k", meta(@acc, "k"))`,
-			flags:  []string{flags.ExperimentalMidScriptFunctionCall},
 			check:  func(t *testing.T, err error) { requireAs[numscript.CompilerInvalidMetaPosition](t, err) },
 		},
 		{
 			name:   "cannot cast to string",
 			script: `vars { monetary $m } set_tx_meta("k", @acc:$m)`,
-			flags:  []string{flags.ExperimentalAccountInterpolationFlag},
 			check: func(t *testing.T, err error) {
 				require.Equal(t, "monetary", requireAs[numscript.CompilerCannotCastToString](t, err).Type)
 			},
@@ -490,6 +488,107 @@ func TestCompilerErrorsAreClassifiable(t *testing.T) {
 			require.Error(t, err)
 			requireAs[numscript.CompilerError](t, err)
 			tc.check(t, err)
+		})
+	}
+}
+
+// repeatScript renders header, then line formatted with each index in [0, n).
+func repeatScript(header func(n int) string, line string, n int) string {
+	var b strings.Builder
+	if header != nil {
+		b.WriteString(header(n))
+	}
+	for i := range n {
+		fmt.Fprintf(&b, line, i)
+	}
+	return b.String()
+}
+
+func varsHeader(typ, prefix string) func(n int) string {
+	return func(n int) string {
+		var b strings.Builder
+		b.WriteString("vars {\n")
+		for i := range n {
+			fmt.Fprintf(&b, "  %s $%s%d\n", typ, prefix, i)
+		}
+		b.WriteString("}\n")
+		return b.String()
+	}
+}
+
+// Hosts report which bytecode capacity bound a script exceeded, so each bound
+// must surface as a classifiable CompilerError. under is the largest tested
+// size that still compiles, pinning the bound itself.
+func TestCompilerCapacityErrorsAreClassifiable(t *testing.T) {
+	cases := []struct {
+		name     string
+		script   func(n int) string
+		under    int
+		over     int
+		sentinel error
+	}{
+		{
+			name: "string register bank",
+			script: func(n int) string {
+				return repeatScript(varsHeader("account", "a"), "send [USD 1] ( source = $a%d destination = @out )\n", n)
+			},
+			under:    253,
+			over:     254,
+			sentinel: ir.ErrRegisterBankOverflow,
+		},
+		{
+			name: "int register bank",
+			script: func(n int) string {
+				return repeatScript(varsHeader("number", "n"), "send [USD $n%d] ( source = @world destination = @out )\n", n)
+			},
+			under:    252,
+			over:     253,
+			sentinel: ir.ErrRegisterBankOverflow,
+		},
+		{
+			// the jump guarding the first clause can skip all of them
+			name: "jump offset",
+			script: func(n int) string {
+				return "send [USD 1] ( source = @world destination = {\n" +
+					repeatScript(nil, "max [USD 1] to @a%d\n", n) +
+					"remaining to @r\n} )\n"
+			},
+			under:    3449,
+			over:     3450,
+			sentinel: ir.ErrJumpOverflow,
+		},
+		{
+			name: "string constant pool",
+			script: func(n int) string {
+				return repeatScript(nil, "set_tx_meta(\"k%d\", \"v\")\n", n)
+			},
+			// the pool also holds "v" and "world"
+			under:    65534,
+			over:     65535,
+			sentinel: ir.ErrConstantPoolOverflow,
+		},
+		{
+			name: "int constant pool",
+			script: func(n int) string {
+				return repeatScript(nil, "set_tx_meta(\"k\", %d)\n", n)
+			},
+			under:    65536,
+			over:     65537,
+			sentinel: ir.ErrConstantPoolOverflow,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, _, err := numscript.Compile(tc.script(tc.under))
+			require.NoError(t, err)
+
+			_, _, err = numscript.CompileWithFeatureFlags(tc.script(tc.over), nil)
+			require.Error(t, err)
+			requireAs[numscript.CompilerCapacityExceeded](t, err)
+			require.ErrorIs(t, err, tc.sentinel)
 		})
 	}
 }

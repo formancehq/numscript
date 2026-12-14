@@ -213,6 +213,12 @@ type (
 	CompilerInvalidFeature                 = compiler.InvalidFeature
 )
 
+// CompilerCapacityExceeded reports a script that exceeds a capacity bound of
+// the bytecode encoding. It is deterministic: the same script always fails the
+// same way. Its Range is the zero range, since the bound applies to the program
+// as a whole.
+type CompilerCapacityExceeded = compiler.CapacityExceeded
+
 // CompilerFeatureNotImplemented reports a valid construct the compiler does not
 // support yet; the interpreter may still run the script.
 type CompilerFeatureNotImplemented = compiler.FeatureNotImplemented

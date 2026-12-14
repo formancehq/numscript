@@ -30,6 +30,13 @@ var (
 	errSaveWhileMarkOpen     = errors.New("save while a mark is open")
 )
 
+// Not statically decidable: whether a send drains the queue depends on the
+// balances.
+var (
+	errSetAssetWithQueuedFunds = errors.New("set_current_asset with funds still queued")
+	errEndWithQueuedFunds      = errors.New("run ended with funds still queued")
+)
+
 type Vm struct {
 	Program  Program
 	runstate *funds.RunState
@@ -103,6 +110,7 @@ func (s fundsStoreAdapter) GetBalance(
 	return s.store.GetBalance(s.ctx, account, scope, asset, color)
 }
 
+// Exec expects vm.Program and vars to have passed VerifyWithVars; on other input it may panic.
 func Exec[S Store](
 	ctx context.Context,
 	vm *Vm,
@@ -156,9 +164,6 @@ func Exec[S Store](
 		switch Opcode(instr.Opcode) {
 		// --- Domain-specific ops
 		case Op_PullAccount:
-			// TODO crashes if this is the last instruction (the ext word is
-			// missing): instrs[pc] reads past the end. e.g. a program ending in a
-			// lone Op_PullAccount word.
 			instrExt := instrs[pc]
 			pc++
 
@@ -291,6 +296,10 @@ func Exec[S Store](
 			// changing the asset mid-region would repay the wrong one
 			if runstate.HasOpenMark() {
 				return funds.ExecutionResult{}, InternalError{Err: errSetAssetWhileMarkOpen}
+			}
+			// funds queued under the previous asset would be posted under the new one
+			if runstate.HasQueuedFunds() {
+				return funds.ExecutionResult{}, InternalError{Err: errSetAssetWithQueuedFunds}
 			}
 			currentAsset = stringsRegs[instr.A]
 			runstate.SetCurrentAsset(currentAsset)
@@ -426,8 +435,6 @@ func Exec[S Store](
 			portionsRegs[instr.A].Set(r)
 
 		case Op_MetaMonetary:
-			// TODO crashes if this is the last instruction (the ext word carrying the
-			// amount destination is missing), same as Op_PullAccount.
 			instrExt := instrs[pc]
 			pc++
 
@@ -448,9 +455,6 @@ func Exec[S Store](
 			intsRegs[instrExt.A].Set(amount)
 
 			// --- Vars
-			// TODO both crash if vars is nil (Exec called with no vars for a
-			// program that reads them), or if GetBC() >= len(vars pool) (caller
-			// passed fewer vars than the program declares).
 		case Op_LoadVarInt:
 			intsRegs[instr.A].Set(&vars.IntsPool[instr.GetBC()])
 
@@ -472,8 +476,6 @@ func Exec[S Store](
 			pc += int(instr.GetBC())
 
 		// --- consts
-		// TODO both crash if GetBC() >= len(pool), e.g. an Op_LoadInt referring to
-		// pool index 5 in a program whose ints pool has 3 entries.
 		case Op_LoadInt:
 			const_ := &intsPool[instr.GetBC()]
 			intsRegs[instr.A].Set(const_)
@@ -633,6 +635,11 @@ func Exec[S Store](
 			}
 			return a.Key < b.Key
 		})
+	}
+
+	// a debit that never became a posting
+	if runstate.HasQueuedFunds() {
+		return funds.ExecutionResult{}, InternalError{Err: errEndWithQueuedFunds}
 	}
 
 	postings := runstate.GetPostings()
