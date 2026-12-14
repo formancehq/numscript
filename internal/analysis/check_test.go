@@ -889,7 +889,8 @@ send [EUR/2 100] (
 			{
 				Range: parser.RangeOfIndexed(input, "@user:$id", 0),
 				Kind: analysis.ExperimentalFeature{
-					Name: flags.ExperimentalAccountInterpolationFlag,
+					Name:        flags.ExperimentalAccountInterpolationFlag,
+					StableSince: &stableVersion,
 				},
 			},
 		},
@@ -1215,4 +1216,193 @@ func TestIncompleteVarOriginDoesNotPanic(t *testing.T) {
 			require.NotEmpty(t, diagnostics)
 		})
 	}
+}
+
+func TestStabilizedFeaturesVersionRequirements(t *testing.T) {
+	t.Parallel()
+
+	type feature struct {
+		name        string
+		minVersion  string
+		flag        flags.FeatureFlag
+		body        string
+		diagnosedAt string
+	}
+
+	features := []feature{
+		{
+			name:       "get_asset",
+			minVersion: "0.0.16",
+			flag:       flags.ExperimentalGetAssetFunctionFeatureFlag,
+			body: `
+				vars {
+					asset $a = get_asset([USD/2 100])
+				}
+
+				send [$a 1] (
+					source = @world
+					destination = @dest
+				)
+			`,
+			diagnosedAt: "get_asset([USD/2 100])",
+		},
+		{
+			name:       "get_amount",
+			minVersion: "0.0.16",
+			flag:       flags.ExperimentalGetAmountFunctionFeatureFlag,
+			body: `
+				vars {
+					number $n = get_amount([USD/2 100])
+				}
+
+				send [USD/2 $n] (
+					source = @world
+					destination = @dest
+				)
+			`,
+			diagnosedAt: "get_amount([USD/2 100])",
+		},
+		{
+			name:       "mid-script function call",
+			minVersion: "0.0.15",
+			flag:       flags.ExperimentalMidScriptFunctionCall,
+			body: `
+				send balance(@acc, USD/2) (
+					source = @world
+					destination = @dest
+				)
+			`,
+			diagnosedAt: "balance(@acc, USD/2)",
+		},
+		{
+			name:       "asset colors",
+			minVersion: "0.0.17",
+			flag:       flags.ExperimentalAssetColors,
+			body: `
+				send [USD/2 1] (
+					source = @acc \ "RED" allowing unbounded overdraft
+					destination = @dest
+				)
+			`,
+			diagnosedAt: `"RED"`,
+		},
+		{
+			name:       "account interpolation",
+			minVersion: "0.0.15",
+			flag:       flags.ExperimentalAccountInterpolationFlag,
+			body: `
+				vars {
+					number $id
+				}
+
+				send [USD/2 1] (
+					source = @world
+					destination = @user:$id
+				)
+			`,
+			diagnosedAt: "@user:$id",
+		},
+	}
+
+	for _, f := range features {
+		t.Run(f.name+": min version without flag", func(t *testing.T) {
+			input := "// @version interpreter " + f.minVersion + "\n" + f.body
+			require.Equal(t,
+				[]analysis.Diagnostic{
+					{
+						Range: parser.RangeOfIndexed(input, f.diagnosedAt, 0),
+						Kind:  analysis.ExperimentalFeature{Name: f.flag, StableSince: &stableVersion},
+					},
+				},
+				checkSource(input),
+			)
+		})
+
+		t.Run(f.name+": min version with flag", func(t *testing.T) {
+			input := "// @version interpreter " + f.minVersion + "\n// @feature_flag " + f.flag + "\n" + f.body
+			require.Empty(t, checkSource(input))
+		})
+
+		t.Run(f.name+": 1.0.0 without flag", func(t *testing.T) {
+			input := "// @version interpreter 1.0.0\n" + f.body
+			require.Empty(t, checkSource(input))
+		})
+
+		t.Run(f.name+": below min version", func(t *testing.T) {
+			input := "// @version interpreter 0.0.1\n// @feature_flag " + f.flag + "\n" + f.body
+			ds := checkSource(input)
+			require.Len(t, ds, 1)
+			require.IsType(t, analysis.VersionMismatch{}, ds[0].Kind)
+			require.Equal(t, &stableVersion, ds[0].Kind.(analysis.VersionMismatch).StableSince)
+		})
+	}
+}
+
+var stableVersion = parser.NewVersionInterpreter(1, 0, 0)
+
+func TestStableFeatureDiagnosticMentionsStableVersion(t *testing.T) {
+	t.Parallel()
+
+	input := `// @version interpreter 0.0.15
+send balance(@acc, USD/2) (
+	source = @world
+	destination = @dest
+)
+`
+	ds := checkSource(input)
+	require.Len(t, ds, 1)
+	require.Equal(t,
+		"This feature is experimental before version 'interpreter 1.0.0'. Either upgrade with this comment:\n"+
+			"// @version interpreter 1.0.0\n"+
+			"or add this comment to your script:\n"+
+			"// @feature_flag "+flags.ExperimentalMidScriptFunctionCall,
+		ds[0].Kind.Message(),
+	)
+}
+
+func TestStableFeatureVersionMismatchMentionsStableVersion(t *testing.T) {
+	t.Parallel()
+
+	input := `// @version interpreter 0.0.1
+send balance(@acc, USD/2) (
+	source = @world
+	destination = @dest
+)
+`
+	ds := checkSource(input)
+	require.Len(t, ds, 1)
+	require.Equal(t,
+		"Version mismatch. Required version 'interpreter 0.0.15' (but got 'interpreter 0.0.1' instead)\n"+
+			"This feature is stable from version 'interpreter 1.0.0': upgrade with this comment to use it without a feature flag:\n"+
+			"// @version interpreter 1.0.0",
+		ds[0].Kind.Message(),
+	)
+}
+
+func TestExperimentalFeatureDiagnosticHasNoStableVersion(t *testing.T) {
+	t.Parallel()
+
+	input := `// @version interpreter 0.0.15
+send [EUR/2 100] (
+	source = oneof { @a @b }
+	destination = @dest
+)
+`
+	ds := checkSource(input)
+	require.Len(t, ds, 1)
+	require.Equal(t,
+		"This feature is experimental. Add this comment to your script:\n// @feature_flag "+flags.ExperimentalOneofFeatureFlag,
+		ds[0].Kind.Message(),
+	)
+}
+
+func TestFnCallAsWholeVarOriginIsNotMidScript(t *testing.T) {
+	t.Parallel()
+
+	input := `
+// @version interpreter 0.0.15
+vars { monetary $m = balance(@acc, USD/2) }
+send $m (source = @world destination = @dest)
+`
+	require.Empty(t, checkSource(input))
 }
