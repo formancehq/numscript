@@ -23,12 +23,12 @@ import (
 func Compile(program parser.Program, featureFlags map[string]struct{}) (VarsEncoder, vm.Program, error) {
 	instrs, varsEncoder, err := CompileToIR(program, featureFlags)
 	if err != nil {
-		return VarsEncoder{}, vm.Program{}, capacityError(err)
+		return VarsEncoder{}, vm.Program{}, err
 	}
 
 	prog, err := ir.Assemble(instrs)
 	if err != nil {
-		return VarsEncoder{}, vm.Program{}, err
+		return VarsEncoder{}, vm.Program{}, capacityError(err)
 	}
 
 	return varsEncoder, prog, nil
