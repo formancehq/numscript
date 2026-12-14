@@ -6,4 +6,4 @@ Semantic versioning covers the Numscript language only: the syntax and semantics
 
 The Go module (`github.com/formancehq/numscript`) has no compatibility guarantee. Its exported API can change in any release, including a minor or patch release.
 
-When deciding whether a change is breaking (`!` in the commit title, major version bump), judge only its effect on Numscript scripts. A change to the Go API alone is not breaking. A change to a feature behind a feature flag is not breaking.
+When deciding whether a change is breaking, judge only its effect on Numscript scripts. A change to the Go API alone is not breaking. A change to a feature behind a feature flag is not breaking.
