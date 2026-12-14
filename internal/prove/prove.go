@@ -36,13 +36,18 @@ func (e PropertyError) Error() string {
 	return fmt.Sprintf("property %q: %s", e.Property.Name, strings.Join(msgs, "; "))
 }
 
-// Check encodes instrs once and checks every property against it.
-func Check(ctx context.Context, instrs []ir.Instr, props []prop.Property, opts Options) (*Report, error) {
-	p, err := encode.Encode(instrs, nil, nil)
+// Check encodes the script once and checks every property against it. A
+// property holds when it is true for every initial balance and every value
+// of the script's variables.
+func Check(ctx context.Context, s Script, props []prop.Property, opts Options) (*Report, error) {
+	p, err := encode.Encode(s.Instrs, s.Vars, nil, nil)
 	if err != nil {
 		return nil, err
 	}
-	known := prop.Known{Accounts: map[string]struct{}{}, Assets: map[string]struct{}{}}
+	known := prop.Known{Accounts: map[string]struct{}{}, Assets: map[string]struct{}{}, Vars: map[string]struct{}{}}
+	for _, v := range p.VarNames() {
+		known.Vars[v] = struct{}{}
+	}
 	for _, a := range p.Accounts {
 		known.Accounts[a] = struct{}{}
 	}
@@ -65,19 +70,21 @@ func Check(ctx context.Context, instrs []ir.Instr, props []prop.Property, opts O
 		for _, g := range generics {
 			known.Accounts[g] = struct{}{}
 		}
-		if errs := prop.Typecheck(expanded, known); len(errs) != 0 {
+		if errs := prop.CheckKind(pr, expanded); len(errs) != 0 {
 			return nil, PropertyError{Property: pr, Errors: errs}
 		}
-		if errs := prop.CheckKind(pr.Kind, expanded); len(errs) != 0 {
+		if errs := prop.Typecheck(expanded, known); len(errs) != 0 {
 			return nil, PropertyError{Property: pr, Errors: errs}
 		}
 		declared[i] = pr.Formula
 		pr.Formula = expanded
 		expandedProps[i] = pr
 		for _, a := range prop.Atoms(pr.Formula) {
-			if a.Kind == prop.Moved {
+			switch a.Kind {
+			case prop.Var:
+			case prop.Moved:
 				extraMoves = append(extraMoves, encode.MoveKey{From: a.Account, To: a.Account2, Asset: a.Asset})
-			} else {
+			default:
 				extraKeys = append(extraKeys, encode.Key{Account: a.Account, Asset: a.Asset})
 			}
 		}
@@ -88,7 +95,7 @@ func Check(ctx context.Context, instrs []ir.Instr, props []prop.Property, opts O
 	report.SuccessReachable = reachable(ctx, p, p.Success, opts.Solver)
 	report.FailureReachable = reachable(ctx, p, p.Fails, opts.Solver)
 	for i, pr := range expandedProps {
-		res := checkOne(ctx, instrs, p, pr, opts.Solver)
+		res := checkOne(ctx, s.Instrs, p, pr, opts.Solver)
 		res.Declared = declared[i]
 		report.Results = append(report.Results, res)
 	}
@@ -108,6 +115,12 @@ func resolver(p *encode.Problem) func(prop.Atom) smt.Term {
 	return func(a prop.Atom) smt.Term {
 		k := encode.Key{Account: a.Account, Asset: a.Asset}
 		switch a.Kind {
+		case prop.Var:
+			t, ok := p.Var(a.Var)
+			if !ok {
+				panic("resolver: $" + a.Var + " is not a variable of the script")
+			}
+			return t
 		case prop.Before:
 			return p.Before[k]
 		case prop.After:
@@ -158,20 +171,20 @@ func checkOne(ctx context.Context, instrs []ir.Instr, p *encode.Problem, pr prop
 		return result
 	}
 
-	before, model, err := p.OutcomeFromValues(res.Values)
+	before, vars, model, err := p.OutcomeFromValues(res.Values)
 	if err != nil {
 		result.Status, result.Err = SolverError, err
 		return result
 	}
-	result.Before, result.Model = before, model
-	replay, err := encode.Replay(ctx, instrs, before, p.Keys, p.MoveKeys)
+	result.Before, result.Vars, result.Model = before, vars, model
+	replay, err := encode.Replay(ctx, instrs, p.VMVars(vars), before, p.Keys, p.MoveKeys)
 	if err != nil {
 		result.Status, result.Err = ToolBug, err
 		return result
 	}
 	result.Replay = replay
 	result.Diffs = encode.Compare(model, replay)
-	result.Replayed = prop.Eval(pr.Formula, lookup(before, replay), replay.Success)
+	result.Replayed = prop.Eval(pr.Formula, lookup(before, vars, replay), replay.Success)
 	if len(result.Diffs) != 0 || result.Replayed {
 		result.Status = ToolBug
 		return result
@@ -180,7 +193,9 @@ func checkOne(ctx context.Context, instrs []ir.Instr, p *encode.Problem, pr prop
 	return result
 }
 
-func lookup(before map[encode.Key]*big.Int, out encode.Outcome) func(prop.Atom) *big.Int {
+// lookup evaluates run atoms on concrete initial balances, var values and a
+// run outcome (missing values are 0).
+func lookup(before map[encode.Key]*big.Int, vars map[string]*big.Int, out encode.Outcome) func(prop.Atom) *big.Int {
 	orZero := func(v *big.Int) *big.Int {
 		if v == nil {
 			return new(big.Int)
@@ -190,6 +205,8 @@ func lookup(before map[encode.Key]*big.Int, out encode.Outcome) func(prop.Atom) 
 	return func(a prop.Atom) *big.Int {
 		k := encode.Key{Account: a.Account, Asset: a.Asset}
 		switch a.Kind {
+		case prop.Var:
+			return orZero(vars[a.Var])
 		case prop.Before:
 			return orZero(before[k])
 		case prop.After:
@@ -211,7 +228,7 @@ func lookup(before map[encode.Key]*big.Int, out encode.Outcome) func(prop.Atom) 
 // AtomValues lists every atom of the property with its value on the
 // counterexample, in source order of first appearance.
 func (r Result) AtomValues() []AtomValue {
-	look := lookup(r.Before, r.Replay)
+	look := lookup(r.Before, r.Vars, r.Replay)
 	atoms := prop.Atoms(r.Property.Formula)
 	out := make([]AtomValue, len(atoms))
 	for i, a := range atoms {

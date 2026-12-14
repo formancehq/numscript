@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/big"
 
+	"github.com/formancehq/numscript/internal/compiler"
 	"github.com/formancehq/numscript/internal/funds"
 	"github.com/formancehq/numscript/internal/ir"
 	"github.com/formancehq/numscript/internal/prove/smt"
@@ -20,15 +21,21 @@ type encoder struct {
 	accounts map[string]struct{}
 	assets   map[string]struct{}
 
+	// vars are the number variables, in declaration order; intVars names
+	// the variable each ints pool slot holds.
+	vars    []compiler.VarLayout
+	intVars map[uint16]string
+
 	pending map[ir.Label][]*state
 	fails   []FailSite
 	cur     *state
 }
 
-// Encode models instrs. extraKeys and extraMoves are pairs a property names
+// Encode models instrs, whose variables are declared by vars (IRVars names
+// them for IR input). extraKeys and extraMoves are pairs a property names
 // that the program may never touch; they get a free before input and zero
 // movements.
-func Encode(instrs []ir.Instr, extraKeys []Key, extraMoves []MoveKey) (*Problem, error) {
+func Encode(instrs []ir.Instr, vars []compiler.VarLayout, extraKeys []Key, extraMoves []MoveKey) (*Problem, error) {
 	if err := ir.Typecheck(instrs); err != nil {
 		return nil, err
 	}
@@ -52,6 +59,9 @@ func Encode(instrs []ir.Instr, extraKeys []Key, extraMoves []MoveKey) (*Problem,
 		assets:   map[string]struct{}{},
 		pending:  map[ir.Label][]*state{},
 		cur:      newState(),
+	}
+	if err := e.checkVars(vars); err != nil {
+		return nil, err
 	}
 	if err := e.prescan(); err != nil {
 		return nil, err
@@ -130,7 +140,9 @@ func (e *encoder) prescan() error {
 		case ir.SetCurrentAsset:
 			asset, assetKnown = consts[in.Asset]
 		case ir.LoadVar:
-			reason = "script variables are not supported"
+			if _, isInt := in.Typ.(ir.VarInt); !isInt {
+				reason = "string variables are not supported"
+			}
 		case ir.MetaVar, ir.MetaMonetary:
 			reason = "metadata reads are not supported"
 		case ir.AssertValidColor:
@@ -300,6 +312,8 @@ func (e *encoder) step(pos int, in ir.Instr) error {
 		e.setStr(in.Dest, in.Value, true)
 	case ir.ConstBool:
 		e.cur.regs[in.Dest] = regVal{t: smt.Bool(in.Value)}
+	case ir.LoadVar:
+		return e.loadVar(pos, in)
 	case ir.BinaryOp:
 		return e.binary(pos, in)
 	case ir.UnaryOp:
@@ -611,6 +625,7 @@ func (e *encoder) finish(extraKeys []Key, extraMoves []MoveKey) *Problem {
 		Received:  map[Key]smt.Term{},
 		Moved:     map[MoveKey]smt.Term{},
 		FailSites: e.fails,
+		VarDecls:  e.vars,
 	}
 	p.Fails = e.sc.DefineAlways("fails", smt.Or(flags...))
 	p.Success = e.sc.DefineAlways("success", smt.Not(p.Fails))

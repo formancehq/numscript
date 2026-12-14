@@ -54,8 +54,10 @@ type Result struct {
 	SMT string
 	Err error
 
-	// Set on Counterexample and ToolBug.
+	// Set on Counterexample and ToolBug: the initial balances and the value
+	// of each script variable (by name, without the '$').
 	Before map[encode.Key]*big.Int
+	Vars   map[string]*big.Int
 	Model  encode.Outcome
 	Replay encode.Outcome
 	// Diffs lists model/VM disagreements (ToolBug).

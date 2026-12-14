@@ -38,8 +38,9 @@ func newOutcome() Outcome {
 	}
 }
 
-// OutcomeFromValues reads a solver model: the before inputs and the outcome.
-func (p *Problem) OutcomeFromValues(vals map[string]smt.Value) (map[Key]*big.Int, Outcome, error) {
+// OutcomeFromValues reads a solver model: the before inputs, the var
+// values and the outcome.
+func (p *Problem) OutcomeFromValues(vals map[string]smt.Value) (map[Key]*big.Int, map[string]*big.Int, Outcome, error) {
 	get := func(name string) (smt.Value, error) {
 		v, ok := vals[name]
 		if !ok {
@@ -51,11 +52,19 @@ func (p *Problem) OutcomeFromValues(vals map[string]smt.Value) (map[Key]*big.Int
 	for _, k := range p.Keys {
 		v, err := get(BeforeName(k))
 		if err != nil {
-			return nil, Outcome{}, err
+			return nil, nil, Outcome{}, err
 		}
 		before[k] = v.Int
 	}
-	return before, p.outcome(func(t smt.Term) (smt.Value, error) {
+	vars := map[string]*big.Int{}
+	for _, d := range p.VarDecls {
+		v, err := get(VarName(d.Name))
+		if err != nil {
+			return nil, nil, Outcome{}, err
+		}
+		vars[d.Name] = v.Int
+	}
+	return before, vars, p.outcome(func(t smt.Term) (smt.Value, error) {
 		if n, ok := smt.SymbolName(t); ok {
 			return get(n)
 		}
@@ -69,10 +78,10 @@ func (p *Problem) OutcomeFromValues(vals map[string]smt.Value) (map[Key]*big.Int
 	}), nil
 }
 
-// OutcomeFromBalances evaluates the model under concrete initial balances,
-// without a solver.
-func (p *Problem) OutcomeFromBalances(before map[Key]*big.Int) Outcome {
-	ev := p.Evaluator(before)
+// OutcomeFromBalances evaluates the model under concrete initial balances
+// and var values, without a solver.
+func (p *Problem) OutcomeFromBalances(before map[Key]*big.Int, vars map[string]*big.Int) Outcome {
+	ev := p.Evaluator(before, vars)
 	return p.outcome(ev.Eval)
 }
 
@@ -119,10 +128,11 @@ func (s staticStore) GetMetadata(context.Context, string, string, string) (strin
 	return "", false, nil
 }
 
-// Replay runs instrs on the real VM from the given initial balances and
+// Replay runs instrs on the real VM with the given vars payload (nil for a
+// program without variables) from the given initial balances, and
 // aggregates its postings over keys and moves (plus any pair a posting
 // touches).
-func Replay(ctx context.Context, instrs []ir.Instr, before map[Key]*big.Int, keys []Key, moves []MoveKey) (Outcome, error) {
+func Replay(ctx context.Context, instrs []ir.Instr, vars *vm.Vars, before map[Key]*big.Int, keys []Key, moves []MoveKey) (Outcome, error) {
 	prog, err := ir.Assemble(instrs)
 	if err != nil {
 		return Outcome{}, err
@@ -141,7 +151,7 @@ func Replay(ctx context.Context, instrs []ir.Instr, before map[Key]*big.Int, key
 		out.Moved[m] = new(big.Int)
 	}
 
-	result, execErr := vm.Exec(ctx, vm.NewVm(prog), nil, store)
+	result, execErr := vm.Exec(ctx, vm.NewVm(prog), vars, store)
 	if execErr != nil {
 		kind, ok := failKindOf(execErr)
 		if !ok {

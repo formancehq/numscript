@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/big"
+	"sort"
 	"strings"
 
 	"github.com/formancehq/numscript/internal/ansi"
@@ -69,6 +70,7 @@ func (r *Report) Pretty(title string) string {
 			if res.Before != nil {
 				fmt.Fprintln(w, "  initial balances:")
 				fmt.Fprint(w, indent(balanceRows(res.Before).PrettyPrint(), "    "))
+				writeVars(w, res.Vars)
 				fmt.Fprintf(w, "  outcome: %s\n", r.outcomeLine(res.Model))
 				fmt.Fprintln(w, "  atoms:")
 				for _, av := range res.AtomValues() {
@@ -116,6 +118,26 @@ func outcomeLine(p *encode.Problem, o encode.Outcome) string {
 		}
 	}
 	return fmt.Sprintf("fails: %s", o.FailKind)
+}
+
+// writeVars prints the value of each script variable, by name.
+func writeVars(w *strings.Builder, vars map[string]*big.Int) {
+	if len(vars) == 0 {
+		return
+	}
+	fmt.Fprintln(w, "  variables:")
+	for _, name := range sortedVarNames(vars) {
+		fmt.Fprintf(w, "    $%s = %s\n", name, vars[name])
+	}
+}
+
+func sortedVarNames(vars map[string]*big.Int) []string {
+	names := make([]string, 0, len(vars))
+	for n := range vars {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	return names
 }
 
 func indent(s, prefix string) string {
@@ -174,6 +196,7 @@ type jsonResult struct {
 
 type jsonCounterexample struct {
 	Balances interpreter.Balances `json:"balances"`
+	Vars     map[string]*big.Int  `json:"vars,omitempty"`
 	Outcome  string               `json:"outcome"`
 	Failure  *jsonFailure         `json:"failure,omitempty"`
 	Atoms    map[string]string    `json:"atoms"`
@@ -207,7 +230,7 @@ func (r *Report) JSON(title string) ([]byte, error) {
 			jr.Error = res.Err.Error()
 		}
 		if res.Before != nil {
-			ce := &jsonCounterexample{Balances: balanceRows(res.Before), Outcome: "success", Atoms: map[string]string{}, Diffs: res.Diffs}
+			ce := &jsonCounterexample{Balances: balanceRows(res.Before), Vars: res.Vars, Outcome: "success", Atoms: map[string]string{}, Diffs: res.Diffs}
 			if !res.Model.Success {
 				ce.Outcome = "fails"
 				ce.Failure = &jsonFailure{Kind: res.Model.FailKind.String(), Instruction: res.Model.FailIndex}

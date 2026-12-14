@@ -47,7 +47,7 @@ const simpleSend = `send [USD/2 10] (
 )`
 
 func TestSimpleSendText(t *testing.T) {
-	p, err := Encode(compileIR(t, simpleSend), nil, nil)
+	p, err := Encode(compileIR(t, simpleSend), nil, nil, nil)
 	require.NoError(t, err)
 	require.Equal(t, []Key{{"dest", "USD/2"}, {"src", "USD/2"}}, p.Keys)
 	require.Equal(t, []MoveKey{{"src", "dest", "USD/2"}}, p.MoveKeys)
@@ -62,10 +62,10 @@ func TestSimpleSendText(t *testing.T) {
 // real VM to agree on everything.
 func checkFixed(t *testing.T, instrs []ir.Instr, before map[Key]*big.Int) Outcome {
 	t.Helper()
-	p, err := Encode(instrs, nil, nil)
+	p, err := Encode(instrs, nil, nil, nil)
 	require.NoError(t, err)
-	model := p.OutcomeFromBalances(before)
-	replay, err := Replay(context.Background(), instrs, before, p.Keys, p.MoveKeys)
+	model := p.OutcomeFromBalances(before, nil)
+	replay, err := Replay(context.Background(), instrs, nil, before, p.Keys, p.MoveKeys)
 	require.NoError(t, err)
 	require.Empty(t, Compare(model, replay), "model vs vm")
 	return model
@@ -98,7 +98,7 @@ func TestSimpleSendFixedInputs(t *testing.T) {
 
 func TestSimpleSendWithZ3(t *testing.T) {
 	requireZ3(t)
-	p, err := Encode(compileIR(t, simpleSend), nil, nil)
+	p, err := Encode(compileIR(t, simpleSend), nil, nil, nil)
 	require.NoError(t, err)
 	solver := smt.Solver{Timeout: 5 * time.Second}
 	src, dest := Key{"src", "USD/2"}, Key{"dest", "USD/2"}
@@ -114,10 +114,10 @@ func TestSimpleSendWithZ3(t *testing.T) {
 	res, err = solver.CheckSat(context.Background(), p.Text()+"(assert "+smt.Print(smt.Not(prop))+")\n", append(p.InputNames(), p.OutputNames()...))
 	require.NoError(t, err)
 	require.Equal(t, smt.Sat, res.Status)
-	before, model, err := p.OutcomeFromValues(res.Values)
+	before, _, model, err := p.OutcomeFromValues(res.Values)
 	require.NoError(t, err)
 	require.False(t, model.Success)
-	replay, err := Replay(context.Background(), compileIR(t, simpleSend), before, p.Keys, p.MoveKeys)
+	replay, err := Replay(context.Background(), compileIR(t, simpleSend), nil, before, p.Keys, p.MoveKeys)
 	require.NoError(t, err)
 	require.Empty(t, Compare(model, replay))
 }

@@ -69,5 +69,10 @@ func TestProvePropsFileAndEmitSMT(t *testing.T) {
 	// an unsupported script is a hard error
 	require.NoError(t, os.WriteFile(scriptPath, []byte(`vars { account $d }
 send [USD/2 10] (source = @src destination = $d)`), 0o644))
-	require.ErrorContains(t, proveScript(scriptPath, ProveArgs{Solver: "z3", OutFormatOpt: OutputFormatPretty}), "script variables are not supported")
+	require.ErrorContains(t, proveScript(scriptPath, ProveArgs{Solver: "z3", OutFormatOpt: OutputFormatPretty}), "cannot prove: unsupported: account variable $d is not supported yet")
+
+	// a number var is a free input that properties can name
+	require.NoError(t, os.WriteFile(scriptPath, []byte(`vars { number $n }
+send [USD/2 $n] (source = @src destination = @dest)`), 0o644))
+	require.NoError(t, proveScript(scriptPath, ProveArgs{Props: []string{"success => sent(@src, USD/2) == $n"}, Solver: "z3", Timeout: 5 * time.Second, OutFormatOpt: OutputFormatPretty}))
 }

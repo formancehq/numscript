@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/formancehq/numscript/internal/prove"
@@ -41,16 +40,15 @@ func proveSystem(specPath string, scriptPaths []string, opts ProveSystemArgs) er
 	var scripts []prove.Script
 	seen := map[string]bool{}
 	for _, path := range scriptPaths {
-		instrs, err := loadInstrs(path)
+		script, err := loadScript(path)
 		if err != nil {
 			return fmt.Errorf("%s: %w", path, err)
 		}
-		name := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
-		if seen[name] {
-			return fmt.Errorf("two scripts are named %q", name)
+		if seen[script.Name] {
+			return fmt.Errorf("two scripts are named %q", script.Name)
 		}
-		seen[name] = true
-		scripts = append(scripts, prove.Script{Name: name, Instrs: instrs})
+		seen[script.Name] = true
+		scripts = append(scripts, script)
 	}
 
 	solver := smt.Solver{Path: opts.Solver, Timeout: opts.Timeout}

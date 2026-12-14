@@ -7,11 +7,13 @@ import (
 	"strings"
 )
 
-// Known is the set of accounts (bare names) and assets a script references.
-// A nil map disables that check.
+// Known is the set of accounts (bare names) and assets a script references,
+// and the number variables it declares (names without the '$'). A nil map
+// disables that check.
 type Known struct {
 	Accounts map[string]struct{}
 	Assets   map[string]struct{}
+	Vars     map[string]struct{}
 }
 
 type sort_ int
@@ -55,6 +57,10 @@ func (c *checker) infer(e Expr) sort_ {
 	case *BoolLit, *Success, *Fails:
 		return sortBool
 	case *AtomExpr:
+		if e.Atom.Kind == Var {
+			c.checkVar(e, e.Atom.Var)
+			return sortInt
+		}
 		c.checkAccount(e, e.Atom.Account)
 		if e.Atom.Kind == Moved {
 			c.checkAccount(e, e.Atom.Account2)
@@ -133,6 +139,20 @@ func (c *checker) checkAccount(e Expr, account string) {
 		names = append(names, "@"+a)
 	}
 	c.err(e, fmt.Sprintf("account @%s is not referenced by the script (known: %s)", account, knownList(names)))
+}
+
+func (c *checker) checkVar(e Expr, name string) {
+	if c.known.Vars == nil {
+		return
+	}
+	if _, ok := c.known.Vars[name]; ok {
+		return
+	}
+	names := make([]string, 0, len(c.known.Vars))
+	for v := range c.known.Vars {
+		names = append(names, "$"+v)
+	}
+	c.err(e, fmt.Sprintf("$%s is not a number variable of the script (known: %s)", name, knownList(names)))
 }
 
 func (c *checker) checkAsset(e Expr, asset string) {

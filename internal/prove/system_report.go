@@ -90,6 +90,7 @@ func (r *SystemReport) Pretty() string {
 			}
 			fmt.Fprintln(w, "  state before the run (it satisfies every invariant, but may be unreachable):")
 			fmt.Fprint(w, indent(balanceRows(p.Before).PrettyPrint(), "    "))
+			writeVars(w, p.Vars)
 			fmt.Fprintf(w, "  outcome: %s\n", p.Outcome)
 			fmt.Fprintln(w, "  balances the invariant reads, before -> after:")
 			for _, a := range prop.Atoms(inv.Expanded) {
@@ -115,6 +116,7 @@ func (r *SystemReport) Pretty() string {
 			}
 			fmt.Fprintln(w, "  state before the run (it satisfies every invariant):")
 			fmt.Fprint(w, indent(balanceRows(res.Before).PrettyPrint(), "    "))
+			writeVars(w, res.Vars)
 			fmt.Fprintf(w, "  outcome: %s\n", res.Outcome)
 			fmt.Fprintln(w, "  atoms:")
 			for _, av := range res.AtomValues() {

@@ -30,22 +30,30 @@ const (
 	// Bal is the balance of an account in a ledger state. It appears only in
 	// invariants (KindInv), which are formulas over one state.
 	Bal
+	// Var is a number variable of the script, `$n`. It appears only in
+	// properties about one script: a prop, or a step scoped with `on`.
+	Var
 )
 
-var atomKindNames = [...]string{"before", "after", "sent", "received", "moved", "bal"}
+var atomKindNames = [...]string{"before", "after", "sent", "received", "moved", "bal", "var"}
 
 func (k AtomKind) String() string { return atomKindNames[k] }
 
 // Atom is a quantity of the run. Accounts are bare names, without the '@';
-// Account2 is set for Moved only.
+// Account2 is set for Moved only. A Var atom has only Var, the variable's
+// name without the '$'.
 type Atom struct {
 	Kind     AtomKind
 	Account  string
 	Account2 string
 	Asset    string
+	Var      string
 }
 
 func (a Atom) String() string {
+	if a.Kind == Var {
+		return "$" + a.Var
+	}
 	if a.Kind == Moved {
 		return fmt.Sprintf("moved(@%s, @%s, %s)", a.Account, a.Account2, a.Asset)
 	}
@@ -172,8 +180,11 @@ var propKindNames = [...]string{"prop", "inv", "step"}
 func (k PropKind) String() string { return propKindNames[k] }
 
 type Property struct {
-	Kind    PropKind
-	Name    string
+	Kind PropKind
+	Name string
+	// Script scopes a step to one script of a system (`step name on
+	// <script>:`), by its file base name. It is "" for every other property.
+	Script  string
 	Formula Expr
 	Range   parser.Range
 }

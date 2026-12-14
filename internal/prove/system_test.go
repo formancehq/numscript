@@ -21,7 +21,7 @@ func loadSystem(t *testing.T, names ...string) []Script {
 	t.Helper()
 	var scripts []Script
 	for _, n := range names {
-		scripts = append(scripts, Script{Name: n, Instrs: loadScript(t, filepath.Join(walletDir, n+".num"))})
+		scripts = append(scripts, loadScript(t, filepath.Join(walletDir, n+".num")))
 	}
 	return scripts
 }
@@ -117,6 +117,34 @@ func TestSystemWalletOverdraft(t *testing.T) {
 	require.False(t, r.InvariantsProved())
 }
 
+// A script var is a free input of every run: the invariants survive a deposit
+// of any amount, and a step scoped to the deposit can name the amount.
+func TestSystemVars(t *testing.T) {
+	requireZ3(t)
+	ctx := context.Background()
+	scripts := loadSystem(t, append(wallet, "deposit_n")...)
+	r, err := CheckSystem(ctx, scripts, loadSpec(t, "vars.spec"), Options{Solver: smt.Solver{}})
+	require.NoError(t, err)
+	got := statuses(r)
+	for _, name := range []string{"inv users_non_negative", "inv fees_non_negative", "inv world_only_issues", "inv conservation", "step deposit_credits"} {
+		require.Equal(t, "", got[name], name)
+	}
+	require.Equal(t, "deposit_n=counterexample", got["step deposit_positive"])
+	require.True(t, r.InvariantsProved())
+	for _, st := range r.Steps {
+		if st.Property.Script != "" {
+			require.Len(t, st.Results, 1)
+			require.Equal(t, "deposit_n", st.Results[0].Script)
+		}
+		if st.Property.Name == "deposit_positive" {
+			require.Equal(t, "0", st.Results[0].Vars["n"].String())
+		}
+	}
+	require.Contains(t, r.Pretty(), "  variables:\n    $n = 0\n")
+	require.Equal(t, 1, r.ExitCode())
+	randomWalk(t, ctx, scripts, r)
+}
+
 func TestSystemRejects(t *testing.T) {
 	scripts := loadSystem(t, "deposit")
 	cases := []struct{ spec, want string }{
@@ -125,6 +153,10 @@ func TestSystemRejects(t *testing.T) {
 		{"step a: bal(@world, USD/2) <= 0", "bal() is for invariants (inv); about a run, use before() or after()"},
 		{"inv a: bal(@nobody, USD/2) <= 0", "account @nobody is not referenced by the script"},
 		{"inv a: success => bal(@world, USD/2) <= 0", "success and fails need a run"},
+		{"inv a: bal(@world, USD/2) <= $n", "an invariant is about one ledger state, which has no variables: it cannot name $n"},
+		{"step a: success => $n > 0", "this step is about every script: to name $n, scope it to one script with 'step a on <script>: ...'"},
+		{"step a on nope: success", `no script is named "nope" (scripts: deposit)`},
+		{"step a on deposit: $n > 0", "$n is not a number variable of the script (known: none)"},
 	}
 	for _, c := range cases {
 		t.Run(c.spec, func(t *testing.T) {
@@ -137,7 +169,8 @@ func TestSystemRejects(t *testing.T) {
 }
 
 // randomWalk runs random sequences of the scripts on the vm from the
-// all-zero ledger and requires every proved invariant to hold in every state
+// all-zero ledger, with random values for their number vars (negative ones
+// included), and requires every proved invariant to hold in every state
 // reached, and every valid step property on every run: the guard against an
 // unsound proof.
 func randomWalk(t *testing.T, ctx context.Context, scripts []Script, r *SystemReport) {
@@ -147,12 +180,19 @@ func randomWalk(t *testing.T, ctx context.Context, scripts []Script, r *SystemRe
 		state := map[encode.Key]*big.Int{}
 		for step := 0; step < 40; step++ {
 			i := rng.Intn(len(scripts))
-			out, err := encode.Replay(ctx, scripts[i].Instrs, state, nil, nil)
+			var names []string
+			for _, v := range scripts[i].Vars {
+				names = append(names, v.Name)
+			}
+			_, vars := randomInputs(rng, nil, names)
+			out, err := encode.Replay(ctx, scripts[i].Instrs, encode.VMVars(scripts[i].Vars, vars), state, nil, nil)
 			require.NoError(t, err)
 			for _, st := range r.Steps {
-				if st.Results[i].Status == Valid {
-					require.True(t, prop.Eval(st.Expanded, lookup(state, out), out.Success),
-						"step %s fails on %s at walk %d step %d", st.Property.Name, scripts[i].Name, walk, step)
+				for _, res := range st.Results {
+					if res.Script == scripts[i].Name && res.Status == Valid {
+						require.True(t, prop.Eval(st.Expanded, lookup(state, vars, out), out.Success),
+							"step %s fails on %s at walk %d step %d, vars %v", st.Property.Name, scripts[i].Name, walk, step, vars)
+					}
 				}
 			}
 			next := map[encode.Key]*big.Int{}
@@ -177,13 +217,13 @@ func randomWalk(t *testing.T, ctx context.Context, scripts []Script, r *SystemRe
 
 func TestCheckForall(t *testing.T) {
 	requireZ3(t)
-	instrs := loadScript(t, "testdata/cases/simple-send.num")
+	script := loadScript(t, "testdata/cases/simple-send.num")
 	props, errs := prop.ParseFile(`
 prop only_src_sends: forall @x in accounts: @x != @src => sent(@x, USD/2) == 0
 prop nobody_ends_negative: forall @x in accounts: success => after(@x, USD/2) >= 0
 `)
 	require.Empty(t, errs)
-	r, err := Check(context.Background(), instrs, props, Options{Solver: smt.Solver{}})
+	r, err := Check(context.Background(), script, props, Options{Solver: smt.Solver{}})
 	require.NoError(t, err)
 	require.Equal(t, Valid, r.Results[0].Status)
 	require.Equal(t, "forall @x in accounts: @x != @src => sent(@x, USD/2) == 0", prop.Dump(r.Results[0].DeclaredFormula()))

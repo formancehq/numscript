@@ -34,10 +34,25 @@ type exitCodeError struct {
 
 func (e exitCodeError) Error() string { return fmt.Sprintf("exit %d", e.code) }
 
-func loadInstrs(scriptPath string) ([]ir.Instr, error) {
+// loadScript reads a numscript or IR file. IR input has no declarations:
+// its variables are named by pool and slot (encode.IRVars).
+func loadScript(scriptPath string) (prove.Script, error) {
+	name := strings.TrimSuffix(filepath.Base(scriptPath), filepath.Ext(scriptPath))
 	if !strings.HasSuffix(scriptPath, ".ir") {
-		return compileScriptToIR(scriptPath)
+		instrs, vars, err := compileScriptToIRWithVars(scriptPath)
+		if err != nil {
+			return prove.Script{}, err
+		}
+		return prove.Script{Name: name, Instrs: instrs, Vars: vars}, nil
 	}
+	instrs, err := loadIR(scriptPath)
+	if err != nil {
+		return prove.Script{}, err
+	}
+	return prove.Script{Name: name, Instrs: instrs, Vars: encode.IRVars(instrs)}, nil
+}
+
+func loadIR(scriptPath string) ([]ir.Instr, error) {
 	content, err := readIRSource(scriptPath)
 	if err != nil {
 		return nil, err
@@ -98,7 +113,7 @@ func loadProps(scriptPath string, opts ProveArgs) ([]prop.Property, error) {
 }
 
 func proveScript(scriptPath string, opts ProveArgs) error {
-	instrs, err := loadInstrs(scriptPath)
+	script, err := loadScript(scriptPath)
 	if err != nil {
 		return err
 	}
@@ -112,7 +127,7 @@ func proveScript(scriptPath string, opts ProveArgs) error {
 		return err
 	}
 
-	report, err := prove.Check(context.Background(), instrs, props, prove.Options{Solver: solver})
+	report, err := prove.Check(context.Background(), script, props, prove.Options{Solver: solver})
 	if err != nil {
 		var unsupported encode.UnsupportedError
 		var propErr prove.PropertyError

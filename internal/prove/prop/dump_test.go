@@ -26,6 +26,7 @@ var roundTripFormulas = []string{
 	"forall @x in accounts: @x != @world => bal(@x, USD/2) >= 0",
 	"forall @u in @a:*:b: success => after(@u, USD/2) >= 0",
 	"not @a == @b and (forall @u in accounts: true)",
+	"success => moved(@a, @b, USD/2) == $n and -$n <= 0",
 }
 
 func TestDumpRoundTrip(t *testing.T) {

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/formancehq/numscript/internal/compiler"
 	"github.com/formancehq/numscript/internal/ir"
 	"github.com/formancehq/numscript/internal/prove/encode"
 	"github.com/formancehq/numscript/internal/prove/prop"
@@ -31,15 +32,23 @@ import (
 //
 // A step property (`step`) is a run property checked for every script from
 // every state satisfying the invariants. It is sound when every invariant is
-// proved: then those states include every reachable one.
+// proved: then those states include every reachable one. A step scoped to
+// one script (`step name on <script>:`) is checked for that script only, and
+// may name its variables.
+//
+// Script variables are free inputs: every run of a script is checked for
+// every value of its variables, as for every initial balance.
 //
 // A refuted induction step is not a bug report: the state it starts from
 // satisfies the invariants but may not be reachable. Either the script does
 // break the invariant, or the invariants are too weak to exclude that state.
 
+// Script is a program to check: its IR and the layout of its variables
+// (compiler.VarsEncoder.Layout, or encode.IRVars for IR input).
 type Script struct {
 	Name   string
 	Instrs []ir.Instr
+	Vars   []compiler.VarLayout
 }
 
 // ScriptResult is one check of one property against one script.
@@ -76,7 +85,9 @@ func (r InvariantReport) Proved() bool {
 type StepReport struct {
 	Property prop.Property
 	Expanded prop.Expr
-	Results  []ScriptResult
+	// Results has one check per script in script order, or the one check of
+	// the script the step is scoped to.
+	Results []ScriptResult
 }
 
 type SystemReport struct {
@@ -144,7 +155,7 @@ func CheckSystem(ctx context.Context, scripts []Script, props []prop.Property, o
 	accounts := map[string]struct{}{}
 	assets := map[string]struct{}{}
 	for i, s := range scripts {
-		p, err := encode.Encode(s.Instrs, nil, nil)
+		p, err := encode.Encode(s.Instrs, s.Vars, nil, nil)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", s.Name, err)
 		}
@@ -162,10 +173,28 @@ func CheckSystem(ctx context.Context, scripts []Script, props []prop.Property, o
 	for a := range accounts {
 		known.Accounts[a] = struct{}{}
 	}
+	scriptIndex := map[string]int{}
+	for i, s := range scripts {
+		scriptIndex[s.Name] = i
+	}
 	var invs, steps []systemProp
 	for _, pr := range props {
 		if pr.Kind == prop.KindProp {
 			return nil, PropertyError{Property: pr, Errors: []prop.Error{{Range: pr.Range, Msg: "a system takes 'inv' and 'step' declarations; 'prop' is for one script (use prove)"}}}
+		}
+		known.Vars = map[string]struct{}{}
+		if pr.Script != "" {
+			i, ok := scriptIndex[pr.Script]
+			if !ok {
+				names := make([]string, len(scripts))
+				for j, s := range scripts {
+					names[j] = s.Name
+				}
+				return nil, PropertyError{Property: pr, Errors: []prop.Error{{Range: pr.Range, Msg: fmt.Sprintf("no script is named %q (scripts: %s)", pr.Script, strings.Join(names, ", "))}}}
+			}
+			for _, v := range problems[i].VarNames() {
+				known.Vars[v] = struct{}{}
+			}
 		}
 		expanded, generics, errs := prop.Expand(pr.Formula, universe)
 		if len(errs) != 0 {
@@ -174,10 +203,10 @@ func CheckSystem(ctx context.Context, scripts []Script, props []prop.Property, o
 		for _, g := range generics {
 			known.Accounts[g] = struct{}{}
 		}
-		if errs := prop.Typecheck(expanded, known); len(errs) != 0 {
+		if errs := prop.CheckKind(pr, expanded); len(errs) != 0 {
 			return nil, PropertyError{Property: pr, Errors: errs}
 		}
-		if errs := prop.CheckKind(pr.Kind, expanded); len(errs) != 0 {
+		if errs := prop.Typecheck(expanded, known); len(errs) != 0 {
 			return nil, PropertyError{Property: pr, Errors: errs}
 		}
 		sp := systemProp{Property: pr, expanded: expanded}
@@ -194,7 +223,10 @@ func CheckSystem(ctx context.Context, scripts []Script, props []prop.Property, o
 	moveSet := map[encode.MoveKey]struct{}{}
 	for _, sp := range append(append([]systemProp(nil), invs...), steps...) {
 		for _, a := range prop.Atoms(sp.expanded) {
-			if a.Kind == prop.Moved {
+			switch a.Kind {
+			case prop.Var:
+				continue
+			case prop.Moved:
 				moveSet[encode.MoveKey{From: a.Account, To: a.Account2, Asset: a.Asset}] = struct{}{}
 				continue
 			}
@@ -230,6 +262,9 @@ func CheckSystem(ctx context.Context, scripts []Script, props []prop.Property, o
 	for _, st := range steps {
 		sr := StepReport{Property: st.Property, Expanded: st.expanded}
 		for i, s := range scripts {
+			if st.Script != "" && st.Script != s.Name {
+				continue
+			}
 			res := checkStep(ctx, s, problems[i], invs, st, opts.Solver)
 			sr.Results = append(sr.Results, ScriptResult{Script: s.Name, Result: res, Outcome: outcomeLine(problems[i], res.Model)})
 		}
@@ -302,7 +337,7 @@ func checkPreserved(ctx context.Context, s Script, p *encode.Problem, invs []sys
 	goal := prop.Lower(inv.expanded, stateResolver(p, true), p.Success)
 	text := p.Text() + hypothesis(p, invs) +
 		fmt.Sprintf("\n; goal: inv %s holds after the run\n(assert (not %s))\n", inv.Name, smt.Print(goal))
-	return refute(ctx, s, p, inv.Property, text, solver, func(before map[encode.Key]*big.Int, replay encode.Outcome) bool {
+	return refute(ctx, s, p, inv.Property, text, solver, func(before map[encode.Key]*big.Int, _ map[string]*big.Int, replay encode.Outcome) bool {
 		return invariantsHold(invs, before) &&
 			!prop.Eval(inv.expanded, stateLookup(afterState(before, replay)), replay.Success)
 	})
@@ -312,9 +347,9 @@ func checkStep(ctx context.Context, s Script, p *encode.Problem, invs []systemPr
 	goal := prop.Lower(st.expanded, resolver(p), p.Success)
 	text := p.Text() + hypothesis(p, invs) +
 		fmt.Sprintf("\n; goal: step %s: %s\n(assert (not %s))\n", st.Name, prop.Dump(st.Formula), smt.Print(goal))
-	res := refute(ctx, s, p, st.Property, text, solver, func(before map[encode.Key]*big.Int, replay encode.Outcome) bool {
+	res := refute(ctx, s, p, st.Property, text, solver, func(before map[encode.Key]*big.Int, vars map[string]*big.Int, replay encode.Outcome) bool {
 		return invariantsHold(invs, before) &&
-			!prop.Eval(st.expanded, lookup(before, replay), replay.Success)
+			!prop.Eval(st.expanded, lookup(before, vars, replay), replay.Success)
 	})
 	res.Declared = st.Formula
 	res.Property.Formula = st.expanded
@@ -325,7 +360,7 @@ func checkStep(ctx context.Context, s Script, p *encode.Problem, invs []systemPr
 // A model is replayed on the VM; confirmed says whether the VM run is a
 // genuine counterexample. Anything else is a ToolBug.
 func refute(ctx context.Context, s Script, p *encode.Problem, pr prop.Property, text string, solver smt.Solver,
-	confirmed func(map[encode.Key]*big.Int, encode.Outcome) bool) (result Result) {
+	confirmed func(map[encode.Key]*big.Int, map[string]*big.Int, encode.Outcome) bool) (result Result) {
 	start := time.Now()
 	result = Result{Property: pr, SMT: text}
 	defer func() { result.Duration = time.Since(start) }()
@@ -343,20 +378,20 @@ func refute(ctx context.Context, s Script, p *encode.Problem, pr prop.Property, 
 		result.Status = Unknown
 		return result
 	}
-	before, model, err := p.OutcomeFromValues(res.Values)
+	before, vars, model, err := p.OutcomeFromValues(res.Values)
 	if err != nil {
 		result.Status, result.Err = SolverError, err
 		return result
 	}
-	result.Before, result.Model = before, model
-	replay, err := encode.Replay(ctx, s.Instrs, before, p.Keys, p.MoveKeys)
+	result.Before, result.Vars, result.Model = before, vars, model
+	replay, err := encode.Replay(ctx, s.Instrs, p.VMVars(vars), before, p.Keys, p.MoveKeys)
 	if err != nil {
 		result.Status, result.Err = ToolBug, err
 		return result
 	}
 	result.Replay = replay
 	result.Diffs = encode.Compare(model, replay)
-	if len(result.Diffs) != 0 || !confirmed(before, replay) {
+	if len(result.Diffs) != 0 || !confirmed(before, vars, replay) {
 		result.Status = ToolBug
 		return result
 	}

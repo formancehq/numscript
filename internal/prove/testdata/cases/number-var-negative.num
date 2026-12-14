@@ -1,0 +1,9 @@
+vars {
+  number $amount
+}
+
+// the source may overdraw without limit: only the amount can make the send fail
+send [USD/2 $amount] (
+  source = @src allowing unbounded overdraft
+  destination = @dest
+)

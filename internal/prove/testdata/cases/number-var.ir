@@ -1,0 +1,8 @@
+  $asset = "USD/2"
+  set_current_asset($asset)
+  $n = load_var<int>(0)
+  assert_non_negative_amount($n)
+  $src = "src"
+  $pulled = pull_account(account: $src, cap: $n)
+  $dest = "dest"
+  send_to_account(account: $dest)

@@ -10,7 +10,9 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/formancehq/numscript/internal/compiler"
 	"github.com/formancehq/numscript/internal/prove/smt"
+	"github.com/formancehq/numscript/internal/vm"
 )
 
 // Key is a balance slot. Scope and color are "" in v1.
@@ -93,14 +95,48 @@ type Problem struct {
 	Fails    smt.Term
 
 	FailSites []FailSite
+
+	// VarDecls are the script's number variables, in declaration order. Each
+	// is a free Int input named VarName(name).
+	VarDecls []compiler.VarLayout
 }
 
-// Text is the complete SMT-LIB2 model: header, the before inputs, the body.
+// VarNames lists the number variables' names (without '$'), in declaration
+// order.
+func (p *Problem) VarNames() []string {
+	out := make([]string, len(p.VarDecls))
+	for i, v := range p.VarDecls {
+		out[i] = v.Name
+	}
+	return out
+}
+
+// Var is the input term of a number variable, and whether the script
+// declares it.
+func (p *Problem) Var(name string) (smt.Term, bool) {
+	for _, v := range p.VarDecls {
+		if v.Name == name {
+			return smt.Symbol(VarName(name), smt.SortInt), true
+		}
+	}
+	return nil, false
+}
+
+// VMVars is the vm.Vars payload giving each variable its value in values.
+func (p *Problem) VMVars(values map[string]*big.Int) *vm.Vars {
+	return VMVars(p.VarDecls, values)
+}
+
+// Text is the complete SMT-LIB2 model: header, the before and var inputs,
+// the body.
 func (p *Problem) Text() string {
 	var sb strings.Builder
 	sb.WriteString(smt.Header)
 	for _, k := range p.Keys {
 		fmt.Fprintf(&sb, "(declare-const %s Int)\n", smt.Quote(BeforeName(k)))
+	}
+	for _, v := range p.VarDecls {
+		fmt.Fprintf(&sb, "(declare-const %s Int)\n", smt.Quote(VarName(v.Name)))
 	}
 	for _, line := range p.body.Lines() {
 		sb.WriteString(line)
@@ -109,11 +145,14 @@ func (p *Problem) Text() string {
 	return sb.String()
 }
 
-// InputNames lists the before symbols, in Keys order.
+// InputNames lists the before symbols, in Keys order, then the var symbols.
 func (p *Problem) InputNames() []string {
-	out := make([]string, len(p.Keys))
-	for i, k := range p.Keys {
-		out[i] = BeforeName(k)
+	out := make([]string, 0, len(p.Keys)+len(p.VarDecls))
+	for _, k := range p.Keys {
+		out = append(out, BeforeName(k))
+	}
+	for _, v := range p.VarDecls {
+		out = append(out, VarName(v.Name))
 	}
 	return out
 }
@@ -136,16 +175,23 @@ func (p *Problem) OutputNames() []string {
 	return names
 }
 
-// Evaluator evaluates the model's terms under concrete initial balances
-// (missing keys are 0).
-func (p *Problem) Evaluator(before map[Key]*big.Int) *smt.Evaluator {
-	inputs := make(map[string]smt.Value, len(p.Keys))
+// Evaluator evaluates the model's terms under concrete initial balances and
+// var values (missing ones are 0).
+func (p *Problem) Evaluator(before map[Key]*big.Int, vars map[string]*big.Int) *smt.Evaluator {
+	inputs := make(map[string]smt.Value, len(p.Keys)+len(p.VarDecls))
 	for _, k := range p.Keys {
 		v := before[k]
 		if v == nil {
 			v = new(big.Int)
 		}
 		inputs[BeforeName(k)] = smt.IntValue(v)
+	}
+	for _, d := range p.VarDecls {
+		v := vars[d.Name]
+		if v == nil {
+			v = new(big.Int)
+		}
+		inputs[VarName(d.Name)] = smt.IntValue(v)
 	}
 	return smt.NewEvaluator(p.body, inputs)
 }
@@ -158,6 +204,9 @@ type UnsupportedError struct {
 }
 
 func (e UnsupportedError) Error() string {
+	if e.Index < 0 {
+		return "unsupported: " + e.Reason
+	}
 	return fmt.Sprintf("unsupported instruction %d `%s`: %s", e.Index, e.Text, e.Reason)
 }
 

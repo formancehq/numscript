@@ -56,6 +56,7 @@ func TestTypecheckKnown(t *testing.T) {
 	known := Known{
 		Accounts: map[string]struct{}{"src": {}, "dest": {}, "world": {}},
 		Assets:   map[string]struct{}{"USD/2": {}},
+		Vars:     map[string]struct{}{"n": {}, "fee": {}},
 	}
 	cases := []struct {
 		src  string
@@ -70,6 +71,9 @@ func TestTypecheckKnown(t *testing.T) {
 			"1:6: account @x is not referenced by the script (known: @dest, @src, @world)",
 			"1:6: asset EUR/2 is not referenced by the script (known: USD/2)",
 		}},
+		{"sent(@src, USD/2) == $n + $fee", nil},
+		{"$m > 0", []string{"1:1: $m is not a number variable of the script (known: $fee, $n)"}},
+		{"$n", []string{"1:1: expected a boolean expression, found an integer"}},
 	}
 	for _, c := range cases {
 		t.Run(c.src, func(t *testing.T) {

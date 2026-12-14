@@ -1,0 +1,1 @@
+unsupported: monetary variable $m is not supported: declare `number $m` and write the monetary as `[USD/2 $m]`

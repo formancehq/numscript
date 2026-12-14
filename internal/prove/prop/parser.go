@@ -109,10 +109,15 @@ var keywords = map[string]bool{
 	"before": true, "after": true, "sent": true, "received": true, "moved": true, "delta": true,
 	"success": true, "fails": true, "and": true, "or": true, "not": true, "true": true, "false": true,
 	"prop": true, "min": true, "max": true,
-	"inv": true, "step": true, "bal": true, "forall": true, "in": true, "accounts": true,
+	"inv": true, "step": true, "bal": true, "forall": true, "in": true, "accounts": true, "on": true,
 }
 
 var declKinds = map[string]PropKind{"prop": KindProp, "inv": KindInv, "step": KindStep}
+
+var scopeHint = map[PropKind]string{
+	KindProp: "a prop is already about one script",
+	KindInv:  "an invariant is about every script",
+}
 
 type bailout struct{}
 
@@ -204,13 +209,21 @@ func ParseFile(src string) ([]Property, []Error) {
 			}
 			p.advance()
 			name := p.expect(tokName, "a property name")
+			script := ""
+			if p.isName("on") {
+				on := p.advance()
+				if kind != KindStep {
+					p.fail(on.rng, "'on <script>' scopes a step to one script; "+scopeHint[kind])
+				}
+				script = p.expect(tokName, "a script name").text
+			}
 			p.expect(tokColon, "':'")
 			f := p.parseBinary(precLowest)
 			if seen[name.text] {
 				p.errs = append(p.errs, Error{Range: name.rng, Msg: fmt.Sprintf("property %q is defined twice", name.text)})
 			}
 			seen[name.text] = true
-			props = append(props, Property{Kind: kind, Name: name.text, Formula: f, Range: span(kw.rng, f.GetRange())})
+			props = append(props, Property{Kind: kind, Name: name.text, Script: script, Formula: f, Range: span(kw.rng, f.GetRange())})
 		}
 	})
 	if len(p.errs) == 0 && len(props) == 0 {
@@ -311,7 +324,11 @@ func (p *parserState) parsePrimary() Expr {
 	case tokAccount:
 		return p.parseAccountCmp(t)
 	case tokVar:
-		p.fail(t.rng, "script variables are not supported in properties yet")
+		p.advance()
+		if len(t.text) == 1 {
+			p.fail(t.rng, "expected a variable name after '$'")
+		}
+		return &AtomExpr{Range: t.rng, Atom: Atom{Kind: Var, Var: t.text[1:]}}
 	case tokString:
 		p.fail(t.rng, "strings are not supported in properties")
 	case tokLBracket:

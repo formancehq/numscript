@@ -29,42 +29,55 @@ func requireZ3(t *testing.T) {
 	}
 }
 
-func loadScript(t *testing.T, path string) []ir.Instr {
+func loadScript(t *testing.T, path string) Script {
 	t.Helper()
 	content, err := os.ReadFile(path)
 	require.NoError(t, err)
+	name := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 	if strings.HasSuffix(path, ".ir") {
 		instrs, errs := ir.Parse(string(content))
 		require.Empty(t, errs)
-		return instrs
+		return Script{Name: name, Instrs: instrs, Vars: encode.IRVars(instrs)}
 	}
 	parsed := parser.Parse(string(content))
 	require.Empty(t, parsed.Errors)
-	instrs, _, err := compiler.CompileToIR(parsed.Value, nil)
+	instrs, varsEnc, err := compiler.CompileToIR(parsed.Value, nil)
 	require.NoError(t, err)
-	return instrs
+	return Script{Name: name, Instrs: instrs, Vars: varsEnc.Layout()}
 }
 
-// crossCheck runs the script on random initial balances and requires the
-// property to hold on each: the only guard against an unsound "valid".
+// randomInputs draws initial balances for keys and values for the number
+// vars in [-200, 400], one in four from {0, 50, 100, 150}.
+func randomInputs(rng *rand.Rand, keys []encode.Key, vars []string) (map[encode.Key]*big.Int, map[string]*big.Int) {
+	draw := func() *big.Int {
+		if rng.Intn(4) == 0 {
+			return big.NewInt([]int64{0, 50, 100, 150}[rng.Intn(4)])
+		}
+		return big.NewInt(int64(rng.Intn(601)) - 200)
+	}
+	before := map[encode.Key]*big.Int{}
+	for _, k := range keys {
+		before[k] = draw()
+	}
+	values := map[string]*big.Int{}
+	for _, v := range vars {
+		values[v] = draw()
+	}
+	return before, values
+}
+
+// crossCheck runs the script on random initial balances and var values and
+// requires the property to hold on each: the only guard against an unsound
+// "valid".
 func crossCheck(t *testing.T, instrs []ir.Instr, p *encode.Problem, pr prop.Property, seed int64) {
 	t.Helper()
 	rng := rand.New(rand.NewSource(seed))
 	for trial := 0; trial < 64; trial++ {
-		before := map[encode.Key]*big.Int{}
-		for _, k := range p.Keys {
-			var v int64
-			if rng.Intn(4) == 0 {
-				v = []int64{0, 50, 100, 150}[rng.Intn(4)]
-			} else {
-				v = int64(rng.Intn(601)) - 200
-			}
-			before[k] = big.NewInt(v)
-		}
-		replay, err := encode.Replay(context.Background(), instrs, before, p.Keys, p.MoveKeys)
+		before, vars := randomInputs(rng, p.Keys, p.VarNames())
+		replay, err := encode.Replay(context.Background(), instrs, p.VMVars(vars), before, p.Keys, p.MoveKeys)
 		require.NoError(t, err)
-		require.True(t, prop.Eval(pr.Formula, lookup(before, replay), replay.Success),
-			"property %q is false on the vm for balances %v", pr.Name, before)
+		require.True(t, prop.Eval(pr.Formula, lookup(before, vars, replay), replay.Success),
+			"property %q is false on the vm for balances %v, vars %v", pr.Name, before, vars)
 	}
 }
 
@@ -77,7 +90,7 @@ func TestCases(t *testing.T) {
 	for _, propsPath := range propsFiles {
 		scriptPath := strings.TrimSuffix(propsPath, ".props")
 		t.Run(filepath.Base(scriptPath), func(t *testing.T) {
-			instrs := loadScript(t, scriptPath)
+			script := loadScript(t, scriptPath)
 
 			propsSrc, err := os.ReadFile(propsPath)
 			require.NoError(t, err)
@@ -98,7 +111,7 @@ func TestCases(t *testing.T) {
 				expected[name] = status
 			}
 
-			report, err := Check(context.Background(), instrs, props, Options{Solver: smt.Solver{Timeout: 10 * time.Second}})
+			report, err := Check(context.Background(), script, props, Options{Solver: smt.Solver{Timeout: 10 * time.Second}})
 			if unsupported != "" {
 				var unsupportedErr encode.UnsupportedError
 				require.ErrorAs(t, err, &unsupportedErr)
@@ -113,7 +126,7 @@ func TestCases(t *testing.T) {
 				require.True(t, ok, "no expectation for property %q", res.Property.Name)
 				require.Equal(t, want, res.Status.String(), "property %q: %v %v", res.Property.Name, res.Err, res.Diffs)
 				if res.Status == Valid {
-					crossCheck(t, instrs, report.Problem, res.Property, int64(i))
+					crossCheck(t, script.Instrs, report.Problem, res.Property, int64(i))
 				}
 			}
 		})
@@ -122,10 +135,10 @@ func TestCases(t *testing.T) {
 
 func TestPropertyErrors(t *testing.T) {
 	requireZ3(t)
-	instrs := loadScript(t, "testdata/cases/simple-send.num")
+	script := loadScript(t, "testdata/cases/simple-send.num")
 	pr, errs := prop.ParseInline("after(@nobody, USD/2) == 0")
 	require.Empty(t, errs)
-	_, err := Check(context.Background(), instrs, []prop.Property{pr}, Options{})
+	_, err := Check(context.Background(), script, []prop.Property{pr}, Options{})
 	var propErr PropertyError
 	require.ErrorAs(t, err, &propErr)
 	require.Len(t, propErr.Errors, 1)
@@ -134,12 +147,12 @@ func TestPropertyErrors(t *testing.T) {
 
 func TestReportOutput(t *testing.T) {
 	requireZ3(t)
-	instrs := loadScript(t, "testdata/cases/simple-send.num")
+	script := loadScript(t, "testdata/cases/simple-send.num")
 	src, err := os.ReadFile("testdata/cases/simple-send.num.props")
 	require.NoError(t, err)
 	props, errs := prop.ParseFile(string(src))
 	require.Empty(t, errs)
-	report, err := Check(context.Background(), instrs, props, Options{Solver: smt.Solver{Timeout: 10 * time.Second}})
+	report, err := Check(context.Background(), script, props, Options{Solver: smt.Solver{Timeout: 10 * time.Second}})
 	require.NoError(t, err)
 	require.Equal(t, 1, report.ExitCode())
 	require.True(t, *report.SuccessReachable)
@@ -156,4 +169,39 @@ func TestReportOutput(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, string(js), `"status": "counterexample"`)
 	require.Contains(t, string(js), `"outcome": "fails"`)
+}
+
+// A var ranges over every integer: the only way the overdraft send fails is
+// a negative amount, and the report shows its value.
+func TestNegativeVarCounterexample(t *testing.T) {
+	requireZ3(t)
+	script := loadScript(t, "testdata/cases/number-var-negative.num")
+	pr, errs := prop.ParseInline("always_succeeds: success")
+	require.Empty(t, errs)
+	report, err := Check(context.Background(), script, []prop.Property{pr}, Options{Solver: smt.Solver{}})
+	require.NoError(t, err)
+	res := report.Results[0]
+	require.Equal(t, Counterexample, res.Status)
+	require.Negative(t, res.Vars["amount"].Sign())
+	require.Equal(t, encode.NegativeAmount, res.Replay.FailKind)
+
+	out := report.Pretty("number-var-negative.num")
+	require.Contains(t, out, "  variables:\n    $amount = "+res.Vars["amount"].String()+"\n")
+	js, err := report.JSON("number-var-negative.num")
+	require.NoError(t, err)
+	require.Contains(t, string(js), `"vars": {`+"\n"+`          "amount": `+res.Vars["amount"].String())
+}
+
+func TestVarPropertyErrors(t *testing.T) {
+	script := loadScript(t, "testdata/cases/number-var.num")
+	pr, errs := prop.ParseInline("$m >= 0")
+	require.Empty(t, errs)
+	_, err := Check(context.Background(), script, []prop.Property{pr}, Options{})
+	var propErr PropertyError
+	require.ErrorAs(t, err, &propErr)
+	require.Equal(t, "$m is not a number variable of the script (known: $n)", propErr.Errors[0].Msg)
+
+	_, err = Check(context.Background(), loadScript(t, "testdata/cases/simple-send.num"), []prop.Property{pr}, Options{})
+	require.ErrorAs(t, err, &propErr)
+	require.Equal(t, "$m is not a number variable of the script (known: none)", propErr.Errors[0].Msg)
 }

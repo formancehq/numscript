@@ -105,7 +105,7 @@ func TestCheckKind(t *testing.T) {
 	check := func(kind PropKind, src string) []string {
 		e, _, errs := Expand(mustParse(t, src), []string{"a"})
 		require.Empty(t, errs)
-		return errStrings(CheckKind(kind, e))
+		return errStrings(CheckKind(Property{Kind: kind, Name: "p"}, e))
 	}
 	require.Empty(t, check(KindInv, "bal(@a, USD/2) >= 0"))
 	require.Equal(t, []string{"1:1: an invariant is about one ledger state: use bal(@a, USD/2), not before()"}, check(KindInv, "before(@a, USD/2) >= 0"))
@@ -113,6 +113,12 @@ func TestCheckKind(t *testing.T) {
 	require.Equal(t, []string{"1:1: an invariant is about one ledger state: delta() needs a run"}, check(KindInv, "delta(@a, USD/2) == 0"))
 	require.Equal(t, []string{"1:1: bal() is for invariants (inv); about a run, use before() or after()"}, check(KindStep, "bal(@a, USD/2) >= 0"))
 	require.Empty(t, check(KindStep, "after(@a, USD/2) >= before(@a, USD/2)"))
+
+	require.Empty(t, check(KindProp, "$n >= 0"))
+	require.Equal(t, []string{"1:1: an invariant is about one ledger state, which has no variables: it cannot name $n"}, check(KindInv, "$n >= 0"))
+	require.Equal(t, []string{"1:1: this step is about every script: to name $n, scope it to one script with 'step p on <script>: ...'"}, check(KindStep, "$n >= 0"))
+	e, _, _ := Expand(mustParse(t, "$n >= 0"), nil)
+	require.Empty(t, CheckKind(Property{Kind: KindStep, Name: "p", Script: "deposit"}, e))
 }
 
 func TestEvalBal(t *testing.T) {

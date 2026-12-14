@@ -186,13 +186,24 @@ func subst(e Expr, v, a string) Expr {
 
 // CheckKind reports atoms the property's kind does not allow, on an expanded
 // formula: an invariant talks about one state (bal only), a run property
-// about one run (no bal).
-func CheckKind(kind PropKind, e Expr) []Error {
+// about one run (no bal), and only a property about one script (a prop, or a
+// step scoped to a script) may name its variables.
+func CheckKind(pr Property, e Expr) []Error {
+	kind := pr.Kind
 	var errs []Error
 	var walk func(Expr)
 	walk = func(e Expr) {
 		switch e := e.(type) {
 		case *AtomExpr:
+			if e.Atom.Kind == Var {
+				switch {
+				case kind == KindInv:
+					errs = append(errs, Error{Range: e.Range, Msg: fmt.Sprintf("an invariant is about one ledger state, which has no variables: it cannot name $%s", e.Atom.Var)})
+				case kind == KindStep && pr.Script == "":
+					errs = append(errs, Error{Range: e.Range, Msg: fmt.Sprintf("this step is about every script: to name $%s, scope it to one script with 'step %s on <script>: ...'", e.Atom.Var, pr.Name)})
+				}
+				return
+			}
 			if kind == KindInv && e.Atom.Kind != Bal {
 				errs = append(errs, Error{Range: e.Range, Msg: fmt.Sprintf("an invariant is about one ledger state: use bal(@%s, %s), not %s()", e.Atom.Account, e.Atom.Asset, e.Atom.Kind)})
 			}

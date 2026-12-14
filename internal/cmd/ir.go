@@ -18,27 +18,34 @@ type IRArgs struct {
 // compileScriptToIR reads a numscript source file and compiles it to IR,
 // printing parse and compile errors on stderr the way `run` does.
 func compileScriptToIR(scriptPath string) ([]ir.Instr, error) {
+	instrs, _, err := compileScriptToIRWithVars(scriptPath)
+	return instrs, err
+}
+
+// compileScriptToIRWithVars is compileScriptToIR that also returns the
+// layout of the script's variables.
+func compileScriptToIRWithVars(scriptPath string) ([]ir.Instr, []compiler.VarLayout, error) {
 	content, err := readIRSource(scriptPath)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	src := string(content)
 
 	parseResult := parser.Parse(src)
 	if len(parseResult.Errors) != 0 {
 		fmt.Fprint(os.Stderr, parser.ParseErrorsToString(parseResult.Errors, src))
-		return nil, fmt.Errorf("parsing failed")
+		return nil, nil, fmt.Errorf("parsing failed")
 	}
 
-	instrs, _, err := compiler.CompileToIR(parseResult.Value, nil)
+	instrs, varsEncoder, err := compiler.CompileToIR(parseResult.Value, nil)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err.Error())
 		if ranged, ok := err.(parser.Ranged); ok {
 			fmt.Fprintln(os.Stderr, ranged.GetRange().ShowOnSource(src))
 		}
-		return nil, fmt.Errorf("compilation failed")
+		return nil, nil, fmt.Errorf("compilation failed")
 	}
-	return instrs, nil
+	return instrs, varsEncoder.Layout(), nil
 }
 
 func dumpIR(scriptPath string, opts IRArgs) error {

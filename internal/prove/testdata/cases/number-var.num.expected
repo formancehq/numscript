@@ -1,0 +1,5 @@
+funded_succeeds: counterexample
+funded_and_non_negative_succeeds: valid
+moves_n: valid
+n_non_negative_on_success: valid
+src_debited: valid
