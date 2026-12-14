@@ -232,6 +232,14 @@ Tests: `system_test.go` checks the wallet verdicts, and for every proved invaria
 
 Not yet: invariants need user-written strengthening (no inference: a CHC encoding for z3's Spacer would find them for literal accounts), `sum` over a pattern (the way to state conservation over `@users:*` is a ghost total updated by the deltas of the matching accounts), history counters, an initial state other than zero, and, as everywhere, script vars. With account vars the step's case split over aliasing also has to cover the generic account.
 
+### Decided for script vars (next step)
+
+- **No assumptions on var values.** A var ranges over every value the VM accepts, so every verdict is unconditional. Consequences, all reported as real counterexamples: `$amount` may be negative, `$id` in `@users:$id` may contain `:` (giving `users:a:b`), and a source account var may be `@world`, which mints money.
+- **Patterns keep `*` = exactly one segment.** No `**`. An account deeper than a pattern is outside it, so `@users:$id` with a multi-segment `$id` is not covered by `forall @u in @users:*`.
+- **Asset-carrying vars stay unsupported.** `monetary` and `asset` vars are rejected with an error pointing to `number $n` with `[USD/2 $n]`. Only `number` and `account` vars become symbolic.
+- **Properties may name vars**, `$n` as an int and `$src` as an account, in a `prop` about one script and in a `step name on <script>:` scoped to one script. Never in `inv` (a state has no vars), never in an unscoped `step`.
+- Implementation choices: `meta()` reads are free values; account vars are encoded by a case split over the named accounts, the forall generic account and one fresh account, with a cap that fails as unsupported instead of weakening the answer; counterexamples print the var values and replay passes them to the VM.
+
 ## Reading the output
 
 `numscript prove internal/prove/testdata/cases/simple-send.num`:
