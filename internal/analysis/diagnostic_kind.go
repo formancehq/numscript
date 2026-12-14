@@ -304,10 +304,16 @@ func (UnboundedAccountIsNotLast) Severity() Severity {
 type VersionMismatch struct {
 	RequiredVersion parser.Version
 	GotVersion      parser.Version
+	// StableSince is the version from which the feature needs no feature flag, if any.
+	StableSince *parser.VersionInterpreter
 }
 
 func (e VersionMismatch) Message() string {
-	return fmt.Sprintf("Version mismatch. Required version '%s' (but got '%s' instead)", e.RequiredVersion.String(), e.GotVersion.String())
+	msg := fmt.Sprintf("Version mismatch. Required version '%s' (but got '%s' instead)", e.RequiredVersion.String(), e.GotVersion.String())
+	if e.StableSince != nil {
+		msg += fmt.Sprintf("\nThis feature is stable from version '%s': upgrade with this comment to use it without a feature flag:\n// @version %s", e.StableSince.String(), e.StableSince.String())
+	}
+	return msg
 }
 
 func (VersionMismatch) Severity() Severity {
@@ -316,9 +322,14 @@ func (VersionMismatch) Severity() Severity {
 
 type ExperimentalFeature struct {
 	Name string
+	// StableSince is the version from which the feature needs no feature flag, if any.
+	StableSince *parser.VersionInterpreter
 }
 
 func (e ExperimentalFeature) Message() string {
+	if e.StableSince != nil {
+		return fmt.Sprintf("This feature is experimental before version '%s'. Either upgrade with this comment:\n// @version %s\nor add this comment to your script:\n// @feature_flag %s", e.StableSince.String(), e.StableSince.String(), e.Name)
+	}
 	return fmt.Sprintf("This feature is experimental. Add this comment to your script:\n// @feature_flag %s", e.Name)
 }
 
