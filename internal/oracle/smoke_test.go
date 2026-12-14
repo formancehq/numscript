@@ -358,7 +358,10 @@ send [COIN 250] (
 	requirePosting(t, m.Postings[0], "acc0", "acc1", "COIN", 250)
 }
 
-// Saving cannot forgive existing debt or replenish used overdraft.
+// A save of nothing on a negative balance leaves the debt in place.
+// Ledger also leaves -50 and moves 50.
+// A positive save on a negative balance still differs: ledger subtracts it,
+// here the balance is left unchanged (DIVERGENCES.md #3).
 func TestOracleSaveOnNegativeBalancePreservesDebt(t *testing.T) {
 	store := vm.StaticStore{
 		"acc0": {
