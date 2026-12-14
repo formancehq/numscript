@@ -47,7 +47,6 @@ func (e InvalidVariableValue) Unwrap() error {
 	return e.Cause
 }
 
-// TODO review AI blob
 func (e VarsEncoder) Encode(vars map[string]string) (vm.Vars, error) {
 	strs := make([]string, 0, e.nStr)
 	ints := make([]big.Int, 0, e.nInt)
@@ -68,7 +67,6 @@ func (e VarsEncoder) Encode(vars map[string]string) (vm.Vars, error) {
 	return vm.Vars{StringsPool: strs, IntsPool: ints, Version: vm.CurrentBytecodeVersion}, nil
 }
 
-// TODO review AI blob
 func appendVar(strs []string, ints []big.Int, typ typecheck.Type, raw string) ([]string, []big.Int, error) {
 	switch typ {
 	case typecheck.TypeNumber:

@@ -140,8 +140,6 @@ func nonNegativePortionExpr(expr parser.ValueExpr) bool {
 	}
 }
 
-// TODO properly review claude-generated compileAllotmentSplit
-
 // compileAllotmentSplit writes the amount split across the portions: one int
 // register per portion, summing exactly to amount. It expects the portions to
 // sum to 1, which is what the assert_leftover emitted by the caller establishes.
@@ -1467,7 +1465,6 @@ func (st *state) compileMetaVar(decl parser.VarDeclaration, fnCall *parser.FnCal
 	return nil
 }
 
-// TODO review AI blob
 func (st *state) compileExternalVar(decl parser.VarDeclaration) CompilerError {
 	name := decl.Name.Name
 	st.varDecls = append(st.varDecls, varDecl{name: name, typ: decl.Type.Name})
