@@ -84,41 +84,32 @@ func (res *CheckResult) requireVersion(
 	}
 
 	for _, clause := range clauses {
-		if clauseFailure(actualVersion, flags, clause) == nil {
+		if clauseFailure(actualVersion, flags, clause, nil) == nil {
 			return
 		}
 	}
 
-	res.pushDiagnostic(rng, withStableSince(clauseFailure(actualVersion, flags, clauses[0]), clauses[1:]))
+	res.pushDiagnostic(rng, clauseFailure(actualVersion, flags, clauses[0], stableSince(clauses[1:])))
 }
 
-func withStableSince(failure DiagnosticKind, alternatives []VersionClause) DiagnosticKind {
-	idx := slices.IndexFunc(alternatives, func(c VersionClause) bool { return c.FeatureFlag == "" })
+// stableSince returns the version of the first clause that needs no feature flag, if any.
+func stableSince(clauses []VersionClause) *parser.VersionInterpreter {
+	idx := slices.IndexFunc(clauses, func(c VersionClause) bool { return c.FeatureFlag == "" })
 	if idx == -1 {
-		return failure
+		return nil
 	}
-	stableSince := alternatives[idx].Version
-
-	switch f := failure.(type) {
-	case ExperimentalFeature:
-		f.StableSince = &stableSince
-		return f
-	case VersionMismatch:
-		f.StableSince = &stableSince
-		return f
-	default:
-		return failure
-	}
+	return &clauses[idx].Version
 }
 
 func clauseFailure(
 	actualVersion parser.Version,
 	flags map[string]struct{},
 	clause VersionClause,
+	stableSince *parser.VersionInterpreter,
 ) DiagnosticKind {
 	interpreterActualVersion, ok := actualVersion.(parser.VersionInterpreter)
 	if !ok || !interpreterActualVersion.GtEq(clause.Version) {
-		return VersionMismatch{GotVersion: actualVersion, RequiredVersion: clause.Version}
+		return VersionMismatch{GotVersion: actualVersion, RequiredVersion: clause.Version, StableSince: stableSince}
 	}
 
 	if clause.FeatureFlag == "" {
@@ -126,7 +117,7 @@ func clauseFailure(
 	}
 
 	if _, flagEnabled := flags[clause.FeatureFlag]; !flagEnabled {
-		return ExperimentalFeature{Name: clause.FeatureFlag}
+		return ExperimentalFeature{Name: clause.FeatureFlag, StableSince: stableSince}
 	}
 	return nil
 }
