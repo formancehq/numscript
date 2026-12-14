@@ -216,7 +216,10 @@ func TestHandIRExpectedOutcomes(t *testing.T) {
 	require.Equal(t, DivideByZero, out.FailKind)
 
 	out = checkFixed(t, parseIR(t, handIR["asset switch between pull and send"]), bal("src", "USD/2", 100))
-	require.True(t, out.Success)
-	require.Equal(t, "100", out.After[Key{"src", "USD/2"}].String(), "no USD posting exists, so the ledger never debits USD")
-	require.Equal(t, "100", out.Received[Key{"dest", "EUR/2"}].String())
+	require.False(t, out.Success, "the VM fails closed: the USD pull would be posted as EUR")
+	require.Equal(t, QueuedFunds, out.FailKind)
+
+	out = checkFixed(t, parseIR(t, handIR["undrained queue"]), bal("src", "USD/2", 100))
+	require.False(t, out.Success, "the VM fails closed: a debit never became a posting")
+	require.Equal(t, QueuedFunds, out.FailKind)
 }

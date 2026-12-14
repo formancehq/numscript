@@ -42,6 +42,9 @@ const (
 	InvalidAccount
 	DivideByZero
 	UncappedSource
+	// QueuedFunds is the VM failing closed when pulled funds are still queued
+	// at a set_current_asset or at the end of the run.
+	QueuedFunds
 )
 
 func (k FailKind) String() string {
@@ -64,6 +67,8 @@ func (k FailKind) String() string {
 		return "division by zero"
 	case UncappedSource:
 		return "uncapped source"
+	case QueuedFunds:
+		return "funds left in the queue"
 	}
 	return "?"
 }

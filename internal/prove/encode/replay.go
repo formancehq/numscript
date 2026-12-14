@@ -227,6 +227,8 @@ func failKindOf(err error) (FailKind, bool) {
 		return DivideByZero, true
 	case errors.As(err, &uncapped):
 		return UncappedSource, true
+	case errors.Is(err, vm.ErrSetAssetWithQueuedFunds), errors.Is(err, vm.ErrEndWithQueuedFunds):
+		return QueuedFunds, true
 	}
 	return 0, false
 }

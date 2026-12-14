@@ -41,7 +41,7 @@ func Encode(instrs []ir.Instr, vars []compiler.VarLayout, extraKeys []Key, extra
 	}
 	prog, err := ir.Assemble(instrs)
 	if err != nil {
-		if errors.Is(err, ir.ErrRegisterBankOverflow) || errors.Is(err, ir.ErrProgramTooLarge) {
+		if errors.Is(err, ir.ErrRegisterBankOverflow) || errors.Is(err, ir.ErrJumpOverflow) || errors.Is(err, ir.ErrConstantPoolOverflow) {
 			return nil, UnsupportedError{Index: -1, Reason: err.Error()}
 		}
 		return nil, err
@@ -87,12 +87,18 @@ func Encode(instrs []ir.Instr, vars []compiler.VarLayout, extraKeys []Key, extra
 	if len(e.pending) != 0 {
 		return nil, fmt.Errorf("encode: a jump targets a label that is not in the program")
 	}
+	if !e.cur.dead {
+		e.failIfQueued(len(instrs))
+	}
 	return e.finish(extraKeys, extraMoves), nil
 }
 
 func (e *encoder) text(pos int) string {
 	if pos < 0 {
 		return ""
+	}
+	if pos >= len(e.instrs) {
+		return "end of the run"
 	}
 	return fmt.Sprint(e.instrs[pos])
 }
@@ -288,6 +294,17 @@ func (e *encoder) fail(pos int, kind FailKind, cond smt.Term) {
 	e.cur.alive = e.def(fmt.Sprintf("alive@%d", pos), alive)
 }
 
+// failIfQueued models the VM failing closed when a pull is still queued: at
+// a set_current_asset, which would post it under another asset, and at the
+// end of the run, where it would be a debit without a posting.
+func (e *encoder) failIfQueued(pos int) {
+	var queued []smt.Term
+	for _, sl := range e.cur.sortedSlots() {
+		queued = append(queued, smt.Lt(smt.Int64(0), sl.amount))
+	}
+	e.fail(pos, QueuedFunds, smt.Or(queued...))
+}
+
 func (e *encoder) branch(pos int, cond smt.Term, target ir.Label) {
 	switch {
 	case smt.IsTrue(cond):
@@ -336,6 +353,10 @@ func (e *encoder) step(pos int, in ir.Instr) error {
 		v, err := e.reg(pos, in.Asset)
 		if err != nil {
 			return err
+		}
+		e.failIfQueued(pos)
+		if e.cur.dead {
+			return nil
 		}
 		e.cur.asset = v.s
 	case ir.PullAccount:

@@ -564,7 +564,7 @@ func TestSetCurrentAssetWithQueuedFundsIsAnInternalError(t *testing.T) {
 
 	require.NoError(t, Verify(fullBanks(prog)))
 	_, err := Exec(context.Background(), newTestVm(prog), nil, store)
-	require.Equal(t, InternalError{Err: errSetAssetWithQueuedFunds}, err)
+	require.Equal(t, InternalError{Err: ErrSetAssetWithQueuedFunds}, err)
 }
 
 func TestEndWithQueuedFundsIsAnInternalError(t *testing.T) {
@@ -585,7 +585,7 @@ func TestEndWithQueuedFundsIsAnInternalError(t *testing.T) {
 
 	require.NoError(t, Verify(fullBanks(prog)))
 	_, err := Exec(context.Background(), newTestVm(prog), nil, store)
-	require.Equal(t, InternalError{Err: errEndWithQueuedFunds}, err)
+	require.Equal(t, InternalError{Err: ErrEndWithQueuedFunds}, err)
 }
 
 // `send [USD/2 0]` lowers to a zero-cap pull followed by a zero-cap send, which
