@@ -71,6 +71,8 @@ type VersionClause struct {
 }
 
 // Clauses are alternatives: when none is satisfied, the first one's failure is reported.
+// When another clause needs no feature flag, the reported failure also names its
+// version, so the diagnostic can say that the feature is stable from there.
 func (res *CheckResult) requireVersion(
 	rng parser.Range,
 	clauses ...VersionClause,
@@ -87,7 +89,26 @@ func (res *CheckResult) requireVersion(
 		}
 	}
 
-	res.pushDiagnostic(rng, clauseFailure(actualVersion, flags, clauses[0]))
+	res.pushDiagnostic(rng, withStableSince(clauseFailure(actualVersion, flags, clauses[0]), clauses[1:]))
+}
+
+func withStableSince(failure DiagnosticKind, alternatives []VersionClause) DiagnosticKind {
+	idx := slices.IndexFunc(alternatives, func(c VersionClause) bool { return c.FeatureFlag == "" })
+	if idx == -1 {
+		return failure
+	}
+	stableSince := alternatives[idx].Version
+
+	switch f := failure.(type) {
+	case ExperimentalFeature:
+		f.StableSince = &stableSince
+		return f
+	case VersionMismatch:
+		f.StableSince = &stableSince
+		return f
+	default:
+		return failure
+	}
 }
 
 func clauseFailure(

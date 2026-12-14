@@ -889,7 +889,8 @@ send [EUR/2 100] (
 			{
 				Range: parser.RangeOfIndexed(input, "@user:$id", 0),
 				Kind: analysis.ExperimentalFeature{
-					Name: flags.ExperimentalAccountInterpolationFlag,
+					Name:        flags.ExperimentalAccountInterpolationFlag,
+					StableSince: &stableVersion,
 				},
 			},
 		},
@@ -1310,7 +1311,7 @@ func TestStabilizedFeaturesVersionRequirements(t *testing.T) {
 				[]analysis.Diagnostic{
 					{
 						Range: parser.RangeOfIndexed(input, f.diagnosedAt, 0),
-						Kind:  analysis.ExperimentalFeature{Name: f.flag},
+						Kind:  analysis.ExperimentalFeature{Name: f.flag, StableSince: &stableVersion},
 					},
 				},
 				checkSource(input),
@@ -1332,8 +1333,67 @@ func TestStabilizedFeaturesVersionRequirements(t *testing.T) {
 			ds := checkSource(input)
 			require.Len(t, ds, 1)
 			require.IsType(t, analysis.VersionMismatch{}, ds[0].Kind)
+			require.Equal(t, &stableVersion, ds[0].Kind.(analysis.VersionMismatch).StableSince)
 		})
 	}
+}
+
+var stableVersion = parser.NewVersionInterpreter(1, 0, 0)
+
+func TestStableFeatureDiagnosticMentionsStableVersion(t *testing.T) {
+	t.Parallel()
+
+	input := `// @version interpreter 0.0.15
+send balance(@acc, USD/2) (
+	source = @world
+	destination = @dest
+)
+`
+	ds := checkSource(input)
+	require.Len(t, ds, 1)
+	require.Equal(t,
+		"This feature is experimental before version 'interpreter 1.0.0'. Either upgrade with this comment:\n"+
+			"// @version interpreter 1.0.0\n"+
+			"or add this comment to your script:\n"+
+			"// @feature_flag "+flags.ExperimentalMidScriptFunctionCall,
+		ds[0].Kind.Message(),
+	)
+}
+
+func TestStableFeatureVersionMismatchMentionsStableVersion(t *testing.T) {
+	t.Parallel()
+
+	input := `// @version interpreter 0.0.1
+send balance(@acc, USD/2) (
+	source = @world
+	destination = @dest
+)
+`
+	ds := checkSource(input)
+	require.Len(t, ds, 1)
+	require.Equal(t,
+		"Version mismatch. Required version 'interpreter 0.0.15' (but got 'interpreter 0.0.1' instead)\n"+
+			"This feature is stable from version 'interpreter 1.0.0': upgrade with this comment to use it without a feature flag:\n"+
+			"// @version interpreter 1.0.0",
+		ds[0].Kind.Message(),
+	)
+}
+
+func TestExperimentalFeatureDiagnosticHasNoStableVersion(t *testing.T) {
+	t.Parallel()
+
+	input := `// @version interpreter 0.0.15
+send [EUR/2 100] (
+	source = oneof { @a @b }
+	destination = @dest
+)
+`
+	ds := checkSource(input)
+	require.Len(t, ds, 1)
+	require.Equal(t,
+		"This feature is experimental. Add this comment to your script:\n// @feature_flag "+flags.ExperimentalOneofFeatureFlag,
+		ds[0].Kind.Message(),
+	)
 }
 
 func TestFnCallAsWholeVarOriginIsNotMidScript(t *testing.T) {
