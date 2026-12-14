@@ -4,16 +4,16 @@
 
 ## What it proves, and what it does not
 
-A property is a formula over the quantities of one run: the initial balance of each (account, asset) pair, the value of each `number` variable of the script, the totals moved during the run, and whether the run succeeded. The prover checks it for every assignment of initial balances and variables, unbounded integers with negatives included, not for a sample. The answer is one of three: `valid` (no initial balance and no variable value falsifies the property), `counterexample` (concrete initial balances and variable values on which the property is false, replayed through the real VM before being reported), or `unknown` (the solver hit its time limit).
+A property is a formula over the quantities of one run: the initial balance of each (account, asset) pair, the value of each `number` and `account` variable of the script, the totals moved during the run, and whether the run succeeded. The prover checks it for every assignment of initial balances and variables, unbounded integers with negatives included, not for a sample. The answer is one of three: `valid` (no initial balance and no variable value falsifies the property), `counterexample` (concrete initial balances and variable values on which the property is false, replayed through the real VM before being reported), or `unknown` (the solver hit its time limit).
 
-The model carries the run outcome, success or the first failing instruction and its kind, and per (account, asset) pair three totals: `sent`, the sum of postings out of the account, `received`, the sum of postings into it, and `moved(a→b)`, the sum of postings from `a` to `b`. `after` is defined as `before + received − sent`. What a property cannot name is not modeled: the number, order or shape of the postings, metadata, script variables other than `number`, asset colors, scopes and asset scaling. The exact rejection list is `prescan` in [internal/prove/encode/encode.go](internal/prove/encode/encode.go) and is reproduced in [Supported scripts](#supported-scripts-v1).
+The model carries the run outcome, success or the first failing instruction and its kind, and per (account, asset) pair three totals: `sent`, the sum of postings out of the account, `received`, the sum of postings into it, and `moved(a→b)`, the sum of postings from `a` to `b`. `after` is defined as `before + received − sent`. What a property cannot name is not modeled: the number, order or shape of the postings, metadata, `asset`, `monetary` and `portion` variables, asset colors, scopes and asset scaling. The exact rejection list is `prescan` in [internal/prove/encode/encode.go](internal/prove/encode/encode.go) and is reproduced in [Supported scripts](#supported-scripts-v1).
 
 | | |
 | --- | --- |
-| checked for | every initial balance of every (account, asset) pair the script or the property names, and every value of every `number` var, any integer |
+| checked for | every initial balance of every (account, asset) pair the script or the property names; every value of every `number` var, any integer; every value of every `account` var, any account, and of every `string` var, any string |
 | answers | `valid`; `counterexample` with initial balances and var values the VM confirms; `unknown` on solver timeout |
-| modeled | success or which instruction fails and why; `before`, `sent`, `received`, `moved`, `after` per pair; `number` vars |
-| not modeled | posting list shape and order, metadata, `account`, `string`, `asset`, `monetary` and `portion` vars, colors, scopes, scaling |
+| modeled | success or which instruction fails and why; `before`, `sent`, `received`, `moved`, `after` per pair; `number`, `account` and `string` vars |
+| not modeled | posting list shape and order, metadata, `asset`, `monetary` and `portion` vars, colors, scopes, scaling |
 
 ## Pipeline and where things live
 
@@ -24,13 +24,13 @@ A `.num` file is parsed and lowered with `compiler.CompileToIR`, which also give
 | `.num` → `[]ir.Instr` | `compiler.CompileToIR` in [internal/compiler/compiler.go](internal/compiler/compiler.go) |
 | `.ir` → `[]ir.Instr` | `ir.Parse` in [internal/ir/parse.go](internal/ir/parse.go) |
 | precondition on the IR | `ir.Typecheck`, `ir.Assemble`, `vm.Verify`, called at the top of `encode.Encode` |
-| IR → SMT model | `encode.Encode` in [internal/prove/encode/encode.go](internal/prove/encode/encode.go); merging at labels in `state.go`, strings and portions in `values.go`, pull/send/save/balance/marks in `funds.go`, outputs and `UnsupportedError` in `problem.go`, vars in `vars.go` |
+| IR → SMT model | `encode.Encode` in [internal/prove/encode/encode.go](internal/prove/encode/encode.go); merging at labels in `state.go`, portions in `values.go`, strings that depend on vars in `strings.go`, the candidate values of `account` and `string` vars in `candidates.go`, pull/send/save/balance/marks in `funds.go`, outputs and `UnsupportedError` in `problem.go`, vars in `vars.go` |
 | property text → AST | `prop.ParseFile`, `prop.ParseInline` in [internal/prove/prop/parser.go](internal/prove/prop/parser.go), tokens in `lexer.go` |
 | AST checks | `prop.Typecheck`, `prop.Atoms` in [internal/prove/prop/typecheck.go](internal/prove/prop/typecheck.go) |
 | AST → SMT term; AST on concrete values | `prop.Lower` in `lower.go`; `prop.Eval` in `eval.go` |
 | terms with folding, printer, script, solver driver, evaluator | [internal/prove/smt/](internal/prove/smt/) (`term.go`, `print.go`, `script.go`, `solver.go`, `eval.go`) |
 | counterexample replay | `encode.Replay`, `encode.Compare` in [internal/prove/encode/replay.go](internal/prove/encode/replay.go) |
-| orchestration, statuses, exit codes, reports | `prove.Check` in [internal/prove/prove.go](internal/prove/prove.go), `result.go`, `report.go` |
+| orchestration, statuses, exit codes, reports | `prove.Check` in [internal/prove/prove.go](internal/prove/prove.go), `result.go`, `report.go`; account vars in properties in `accounts.go` |
 | CLI | `numscript prove` in [internal/cmd/prove.go](internal/cmd/prove.go), `numscript ir` in [internal/cmd/ir.go](internal/cmd/ir.go) |
 | fixtures | [internal/prove/testdata/cases/](internal/prove/testdata/cases/): `<name>.num` or `<name>.ir`, plus `.props` and `.expected` |
 
@@ -49,7 +49,7 @@ Both commands are registered as hidden experimental commands in `internal/cmd/ro
 | operators | `( ) , : + - * / % == != < <= > >= => <=>` | a lone `=` is "unexpected character '='" |
 | comments | `//` to end of line, `/* ... */` | an unterminated block comment is an error |
 
-Whitespace and newlines are insignificant. Keywords: `before after sent received moved delta bal success fails and or not true false prop inv step forall in accounts min max on`. `$name` is a script variable. Two token kinds are lexed only to be rejected with a pointed message: `"string"` ("strings are not supported in properties"), and `[` where an expression is expected ("monetary literals are not allowed in properties; amounts are plain integers in the asset's minor unit: write 100"). The names `exists` ("existential quantifiers are not supported"), `assets` ("quantifiers over assets are not supported yet"), `sum` ("sums are not supported yet") and `meta` ("metadata is not supported yet") are reserved the same way.
+Whitespace and newlines are insignificant. Keywords: `before after sent received moved delta bal success fails and or not true false prop inv step forall in accounts min max on`. `$name` is a script variable: an integer where an expression is expected, an account where an account is. Two token kinds are lexed only to be rejected with a pointed message: `"string"` ("strings are not supported in properties"), and `[` where an expression is expected ("monetary literals are not allowed in properties; amounts are plain integers in the asset's minor unit: write 100"). The names `exists` ("existential quantifiers are not supported"), `assets` ("quantifiers over assets are not supported yet"), `sum` ("sums are not supported yet") and `meta` ("metadata is not supported yet") are reserved the same way.
 
 ### Grammar
 
@@ -68,10 +68,11 @@ sum         = term { ("+" | "-") term } ;
 term        = unary { ("*" | "/" | "%") unary } ;
 unary       = "-" unary | primary ;
 primary     = INT | VAR | "true" | "false" | "success" | "fails" | "(" formula ")"
-            | ("before" | "after" | "sent" | "received" | "delta" | "bal") "(" ACCOUNT "," ASSET ")"
-            | ACCOUNT ("==" | "!=") ACCOUNT
-            | "moved" "(" ACCOUNT "," ACCOUNT "," ASSET ")"
+            | ("before" | "after" | "sent" | "received" | "delta" | "bal") "(" account "," ASSET ")"
+            | account ("==" | "!=") account
+            | "moved" "(" account "," account "," ASSET ")"
             | ("min" | "max") "(" sum "," sum { "," sum } ")" ;
+account     = ACCOUNT | VAR ;                         an account, or an account variable
 ```
 
 | level | operators | associativity |
@@ -98,13 +99,16 @@ primary     = INT | VAR | "true" | "false" | "success" | "fails" | "(" formula "
 | `delta(@a, X)` | int | sugar for `after(@a, X) - before(@a, X)` |
 | `bal(@a, X)` | int | balance of `a` in `X` in one ledger state; only in `inv` (see [Systems](#systems-invariants-of-a-closed-set-of-scripts)) |
 | `$n` | int | the value of the script's `number $n`; only in a `prop` and in a `step` scoped with `on` |
-| `@a == @b`, `@a != @b` | bool | account names; useful with a bound account (`@x != @world`) |
+| `$src` where an account goes | account | the account the script's `account $src` holds: `before($src, USD/2)`, `moved($src, $dest, USD/2)`; same scopes as `$n` |
+| `@a == @b`, `@a != @b` | bool | account names; useful with a bound account (`@x != @world`) and with an account var (`$src != @world`, `$src != $dest`) |
 | `success`, `fails` | bool | the run committed / aborted; each is the negation of the other |
 | `min(x, y, ...)`, `max(x, y, ...)` | int | at least two integer arguments |
 
 Arithmetic is linear. `*` needs a literal operand, `/` and `%` a positive literal divisor, where a literal is any atom-free constant expression (`2 * 3 * sent(@a, USD/2)` and `sent(@a, USD/2) / min(2, 3)` typecheck). The messages are "multiplication must have a literal operand (linear arithmetic only)", "division must be by a positive literal" and "modulo must be by a positive literal". `/` and `%` are Euclidean, like SMT-LIB `div`/`mod` and Go's `big.Int.Div`/`Mod`: `-7 / 2 == -4` and `-7 % 2 == 1`, the remainder is never negative. Amounts are plain integers in the asset's minor unit, `100` where numscript writes `[USD/2 100]`; a monetary literal is rejected. The formula must be boolean, and the typechecker reports every sort error ("expected a boolean expression, found an integer", "expected an integer expression, found a boolean").
 
-An account or asset the script never names is a typecheck error listing the known ones: `account @dset is not referenced by the script (known: @dest, @src, @world)`, `asset EUR/2 is not referenced by the script (known: USD/2)`. So is a variable that is not a `number` var of the script: `$m is not a number variable of the script (known: $n)`. An IR input has no declarations: its int var in slot `i` is `$int<i>`. It is an error and not a silent zero because a pair the script never touches has `sent == received == 0` and `after == before` by construction, so a property about it is either trivially true or a typo.
+An account or asset the script never names is a typecheck error listing the known ones: `account @dset is not referenced by the script (known: @dest, @src, @world)`, `asset EUR/2 is not referenced by the script (known: USD/2)`. So is a variable that is not a `number` var of the script: `$m is not a number variable of the script (known: $n)`. An IR input has no declarations: its int var in slot `i` is `$int<i>`. It is an error and not a silent zero because a pair the script never touches has `sent == received == 0` and `after == before` by construction, so a property about it is either trivially true or a typo. A var used as an account must be an `account` var: `$id is not an account variable of the script (known: $src)`; a `string` var is not an account, and the strings pool vars of an IR input (`$str<i>`) are `string` vars.
+
+A script with an `account` or `string` var can touch any account, so the check on account names is off for it: a property may name any account, and a typo is no longer caught.
 
 ### Files and inline properties
 
@@ -150,9 +154,11 @@ Vacuity: `success => φ` is valid for every φ when no initial balance makes the
 
 Three more fixtures show the atoms at work. `capped-source.num` (`send [USD/2 100]` from `max [USD/2 30] from @a` then `@b`, to `@dest`): `success => sent(@a, USD/2) == min(30, max(0, before(@a, USD/2)))` and `success => moved(@a, @dest, USD/2) + moved(@b, @dest, USD/2) == 100` are valid; `sent(@a, USD/2) == 30` has the counterexample `before(@a) == -1, before(@b) == -1`, where the run fails and `sent(@a) == 0`. `oneof-source.num` (`source = oneof { @a @b }`): `success <=> (before(@a, USD/2) >= 100 or before(@b, USD/2) >= 100)` and `before(@a, USD/2) >= 100 => sent(@a, USD/2) == 100` are valid, `before(@b, USD/2) >= 100 => sent(@b, USD/2) == 100` is refuted at `before(@a) == 100, before(@b) == 101` (the first branch that can pay wins), and `before(@a, USD/2) == 50 and before(@b, USD/2) >= 100 => after(@a, USD/2) == 50` is valid because the 50 pulled from `@a` on the branch that fell short is repaid by `mark_rewind`. `allotment.num` (`send [USD/2 *]` from `@src`, `1/2 to @a`, `remaining to @b`): `success => received(@a, USD/2) == sent(@src, USD/2) / 2 + sent(@src, USD/2) % 2` is valid, each share being floored and the missing unit added back to the first clause, and `received(@a, USD/2) == received(@b, USD/2)` is refuted at `before(@src) == 3` (`@a` gets 2, `@b` gets 1).
 
+Four fixtures show `account` and `string` vars. `account-var.num` (`send [USD/2 $n]` from `$src` to `$dest`): `delta($src, USD/2) + delta($dest, USD/2) == 0` is valid; `success and $n > 0 => before($src, USD/2) >= $n` is refuted with `$src = @world`, and valid with `$src != @world` in the antecedent; `success => delta($dest, USD/2) == $n` is refuted with `$src` and `$dest` the same account, and valid with `$src != $dest`; `delta(@treasury, USD/2) == 0` is refuted because a var can be `@treasury`. `interpolated.num` (from `@users:$id` to `@shop`): `forall @u in @users:*: delta(@u, USD/2) <= 0` is valid, and `delta(@users:vip:pool, USD/2) == 0` is refuted with `$id = "vip:pool"`. `mixed-vars.num` (from `@users:$id` to `$dst`): `success and $n > 0 => delta($dst, USD/2) == $n` is refuted with `$dst` the account `@users:$id` names. `invalid-id.num` (from `@world` to `@users:$id`): `$n >= 0 => success` is refuted with an `$id` that is not a name, `""`.
+
 ## Supported scripts (v1)
 
-Supported IR: int, string and bool constants; `add_int`, `sub_int`, `$d += $r`, `$d -= $r`, `neg_int`, `lt_int`, `eq_int`, `is_zero`, `not`; the four copies; `add_string`, `str_eq`, `int_to_string`, `portion_to_string`, `monetary_to_string` (a string is tracked as a constant when its inputs are); `mk_portion`, `add_portion`, `sub_portion`, `mul_portion`, `lt_portion`, `eq_portion`, `int_to_portion`, `portion_to_int`; `jmp`, `jmp_if_true`, `jmp_if_false` and labels; `set_current_asset`, `pull_account`, `send_to_account`, `save`, `balance`; `mark_push`, `mark_commit`, `mark_rewind`; `check_enough_funds`, `assert_non_negative_amount`, `assert_non_negative_balance`, `assert_non_negative_portion`, `assert_leftover`, `assert_leftover_exact`, `assert_same_asset`, `assert_valid_account`. `load_var<int>` of a `number` var is its free input. In numscript terms: `send` with literal amounts, `number` vars and `*`; sources `@account`, `@world`, `max [..] from`, inorder blocks, `oneof` (behind its feature flag, which the script declares itself), allotments with literal portions and `remaining`; destinations with inorder, allotments and `kept`; `save`; `balance()` and arithmetic in amounts.
+Supported IR: int, string and bool constants; `add_int`, `sub_int`, `$d += $r`, `$d -= $r`, `neg_int`, `lt_int`, `eq_int`, `is_zero`, `not`; the four copies; `add_string`, `str_eq`, `int_to_string`, `portion_to_string`, `monetary_to_string` (a string is tracked as a constant when its inputs are); `mk_portion`, `add_portion`, `sub_portion`, `mul_portion`, `lt_portion`, `eq_portion`, `int_to_portion`, `portion_to_int`; `jmp`, `jmp_if_true`, `jmp_if_false` and labels; `set_current_asset`, `pull_account`, `send_to_account`, `save`, `balance`; `mark_push`, `mark_commit`, `mark_rewind`; `check_enough_funds`, `assert_non_negative_amount`, `assert_non_negative_balance`, `assert_non_negative_portion`, `assert_leftover`, `assert_leftover_exact`, `assert_same_asset`, `assert_valid_account`. `load_var<int>` of a `number` var is its free input, and `load_var<str>` of an `account` or `string` var is one of its candidate values (see [Account and string vars](#account-and-string-vars)). In numscript terms: `send` with literal amounts, `number` vars and `*`; sources `@account`, `$account`, `@users:$id` (behind its feature flag), `@world`, `max [..] from`, inorder blocks, `oneof` (behind its feature flag, which the script declares itself), allotments with literal portions and `remaining`; destinations with inorder, allotments and `kept`; `save`; `balance()` and arithmetic in amounts.
 
 Ignored: `set_tx_meta`, `set_account_meta`. They change no balance.
 
@@ -163,14 +169,11 @@ Rejected with `UnsupportedError{Index, Text, Reason}`, printed as `cannot prove:
 | `monetary $m` | monetary variable $m is not supported: declare \`number $m\` and write the monetary as \`[USD/2 $m]\` |
 | `asset $a` | asset variable $a is not supported: write the asset literally, with a \`number $n\` for the amount: \`[USD/2 $n]\` |
 | `portion $p` | portion variable $p is not supported |
-| `account $d` | account variable $d is not supported yet |
-| `string $s` | string variable $s is not supported |
 
 Then `prescan` walks the program in text order and names the first hit, reachable or not:
 
 | instruction | reason |
 | --- | --- |
-| `load_var<str>` | string variables are not supported |
 | `meta<str>`, `meta<int>`, `meta<portion>`, `meta_monetary` | metadata reads are not supported |
 | `assert_valid_color`; a `color:` operand on `pull_account` | asset colors are not supported |
 | `assert_valid_scope`, `assert_unscoped`; a `scope:` operand on `pull_account`, `send_to_account`, `save`, `balance` | scoped accounts are not supported |
@@ -179,13 +182,26 @@ The pass itself rejects what it cannot keep linear or constant:
 
 | situation | reason |
 | --- | --- |
-| a non-constant string reaches an account or asset operand, `str_eq`, `assert_same_asset` or `assert_valid_account` | the value of string register $rN is not a constant |
+| a string the model does not track (the text of a number that is not a constant, as in `@users:$n`) reaches an account or asset operand, `str_eq`, `assert_same_asset` or `assert_valid_account` | the value of string register $rN is not a constant |
+| a string built from a var reaches an asset operand or `assert_same_asset` | the value of string register $rN depends on a variable |
+| a string built from a var is compared, or used as an account, while it can still be a string that is not an account name | ... `assert_valid_account` must check it first |
 | `set_current_asset` of a non-constant, then a pull, send or rewind | the current asset is not a constant |
 | `mul_portion` of two non-constant portions | nonlinear portion arithmetic |
 | `mk_portion` with a non-constant denominator | nonlinear portion arithmetic: the denominator is not a constant |
 | a string register, a portion register or the current asset holding different constants on paths that join at a label | string register $rN takes different values on joining paths (likewise `portion register`, `the current asset differs`) |
 | more than 255 live registers in one bank, or a program too large to assemble | the `ir.Assemble` error text, at index -1 |
 | any other instruction | not modeled |
+
+With `account` or `string` vars, `scanStrings` in `candidates.go` first rejects the account names the candidates do not cover (Index -1 unless one instruction is at fault):
+
+| situation | reason |
+| --- | --- |
+| `@users:$a:$b` | an account name built from more than one variable ($a and $b) is not supported |
+| a var that does not fill whole segments (hand-written IR: `"user_" + $id`) | in the account name "@user_$id", $id must stand for whole ':'-separated segments between valid ones |
+| `@users:$a` and `@users:$b:hold` in one script: equal when `$a` is `x:hold` | the account names @users:$a and @users:$b:hold can be the same account for some values of $a and $b, which is not supported |
+| a var used both as an account and inside one (hand-written IR) | $s is used both as an account name and inside one |
+| a var-built string compared with a constant that is not an account name (hand-written IR) | a variable is compared with "...", which is not an account name |
+| a var with more candidate values than `--max-alternatives` (default 256), or a string register with more alternatives | $src has 300 candidate values, more than 256 (raise --max-alternatives) |
 
 The compiler never emits the joining-paths cases from numscript. Asset scaling is rejected by the compiler (`feature not implemented: scaling`) before the prover sees it.
 
@@ -199,7 +215,9 @@ Over accounts: `forall @x in P: ψ`, once, at the top of a formula, where `P` is
 
 Over integers: possible in principle, quantified linear integer arithmetic is decidable, and not needed. The implicit universal already covers "for any balance", and an existential over an amount is a fresh free variable. The cost would be robustness: a quantified problem leaves `QF_LIA`, and `unknown` stops meaning "timeout".
 
-`number` vars need nothing more: a var is one more free `Int`, so "for every amount" is the same implicit universal. Account vars are next: they make the touched set symbolic. The finite expansion survives by case-splitting on aliasing, `$dest` is one of the k literal accounts or a fresh (k+1)-th, which is also why an SMT quantifier will still not be needed then. The generic account is the fresh one: `g` must then be allowed to alias the var.
+`number` vars need nothing more: a var is one more free `Int`, so "for every amount" is the same implicit universal.
+
+With `account` and `string` vars the touched accounts depend on the vars, and the expansion follows the candidate values. The instances of `forall @x in P` are the accounts the scripts or the properties name that match `P`, the candidate accounts that match `P` (the made-up `fresh` names that stand for the accounts nobody names), and the generic account `g`. `g` is never a candidate, so no run touches it and it keeps meaning "every other matching account". Each pattern of a forall shapes the candidates: there is a candidate inside and one outside every pattern, and one for every combination of patterns that an account can match (see below). `forall @x in accounts: @x != $src and @x != $dest => delta(@x, USD/2) == 0` is valid on `account-var.num`.
 
 ## Systems: invariants of a closed set of scripts
 
@@ -211,9 +229,9 @@ The spec file holds two declaration kinds:
 | --- | --- | --- |
 | `inv name: φ` | `bal(@a, X)` only: one ledger state | induction, below |
 | `step name: ψ` | the run atoms (`before`, `after`, `sent`, ...) | for every script, from every state satisfying all the invariants |
-| `step name on s: ψ` | the run atoms and the `number` vars of script `s` | for the script whose file base name is `s` only, from every state satisfying all the invariants |
+| `step name on s: ψ` | the run atoms and the `number` and `account` vars of script `s` | for the script whose file base name is `s` only, from every state satisfying all the invariants |
 
-All take a top-level `forall`. `prop` is rejected in a spec (it is about one script), and `inv`/`step` are rejected by `prove`. Every run of every script is checked for every value of its `number` vars, so a script with vars is a family of transactions. A var can be named only where one script is in scope: in an `inv` it is rejected ("an invariant is about one ledger state, which has no variables: it cannot name $n"), in an unscoped `step` too ("this step is about every script: to name $n, scope it to one script with 'step name on <script>: ...'"), and `on` names an unknown script with `no script is named "x" (scripts: ...)`. `on` after `prop` or `inv` is a parse error.
+All take a top-level `forall`. `prop` is rejected in a spec (it is about one script), and `inv`/`step` are rejected by `prove`. Every run of every script is checked for every value of its `number`, `account` and `string` vars, so a script with vars is a family of transactions. The candidate values of a script's `account` and `string` vars are built from every account the system spells out, the spec's and every script's (`encode.LiteralAccounts`), and from the spec's forall patterns. A var can be named only where one script is in scope: in an `inv` it is rejected ("an invariant is about one ledger state, which has no variables: it cannot name $n"), in an unscoped `step` too ("this step is about every script: to name $n, scope it to one script with 'step name on <script>: ...'"), and `on` names an unknown script with `no script is named "x" (scripts: ...)`. `on` after `prop` or `inv` is a parse error.
 
 An invariant is proved by induction. Base: φ holds when every balance is 0, evaluated without the solver. Step: for every script, `model ∧ ⋀ invariants[bal := before] ∧ ¬φ[bal := after]` is unsat. The step assumes all the invariants together, so a set can be inductive when none of its members is alone, and the result is that their conjunction holds in every reachable state. A failed run applies nothing, so only successful runs can break an invariant. Every script is encoded over every (account, asset) pair the spec names, padded with `AddKeys`, so a pair a script does not touch keeps its balance.
 
@@ -242,18 +260,62 @@ Exit codes: 0 everything proved; 1 an invariant is not proved or a step has a co
 
 Tests: `system_test.go` checks the wallet verdicts, and for every proved invariant and valid step runs 50 random walks of 40 scripts on the VM from zero, with random values for the scripts' `number` vars (negative ones included), requiring each reached state and each run to satisfy them. `vars.spec` with `deposit_n.num`, a deposit of any amount `$n`, keeps every wallet invariant proved, proves `step deposit_credits on deposit_n: success => delta(@users:alice, USD/2) == $n`, and refutes `success => $n > 0` with `$n = 0`. Forcing the overdraft system's verdicts to "proved" makes that walk fail within a few steps.
 
-Not yet: invariants need user-written strengthening (no inference: a CHC encoding for z3's Spacer would find them for literal accounts), `sum` over a pattern (the way to state conservation over `@users:*` is a ghost total updated by the deltas of the matching accounts), history counters, an initial state other than zero, and, as everywhere, account vars. With account vars the step's case split over aliasing also has to cover the generic account.
+`testdata/system/p2p` is a system over every user: `deposit` (`@world` to `@users:$id`), `transfer` (`@users:$from` to `@users:$to`), `withdraw`, and `payout` between two `account` vars. `p2p.spec` proves `forall @u in @users:*: bal(@u, USD/2) >= 0` for every `$id`, proves `step transfer_leaves_world on transfer: delta(@world, USD/2) == 0`, and refutes `step payout_spares_treasury on payout: delta(@treasury, USD/2) >= 0` with `$from = @treasury`. Adding `advance.num`, an overdraft on `@users:$id`, refutes the invariant with a user nobody names (`$id = "fresh0"`), and refutes `forall @u in @users:*:*: bal(@u, USD/2) >= 0` with an `$id` of two segments. The random walk gives the `account` and `string` vars their candidate values and arbitrary ones (`users:zed`, `users:a:b`, `not an account`), and checks each forall on every account of the walk.
+
+Not yet: invariants need user-written strengthening (no inference: a CHC encoding for z3's Spacer would find them for literal accounts), `sum` over a pattern (the way to state conservation over `@users:*` is a ghost total updated by the deltas of the matching accounts, and without it a system over every user cannot state conservation), history counters, and an initial state other than zero.
 
 ### Decided for script vars
 
-Status: `number` vars are implemented as below (step 1). Account vars are next (step 2).
+Status: `number`, `account` and `string` vars are implemented as below.
 
-
-- **No assumptions on var values.** A var ranges over every value the VM accepts, so every verdict is unconditional. Consequences, all reported as real counterexamples: `$amount` may be negative, `$id` in `@users:$id` may contain `:` (giving `users:a:b`), and a source account var may be `@world`, which mints money.
+- **No assumptions on var values.** A var ranges over every value the VM accepts, so every verdict is unconditional. Consequences, all reported as real counterexamples: `$amount` may be negative, `$id` in `@users:$id` may contain `:` (giving `users:a:b`) or not be a name at all, a source account var may be `@world`, which mints money, and two account vars may hold the same account.
 - **Patterns keep `*` = exactly one segment.** No `**`. An account deeper than a pattern is outside it, so `@users:$id` with a multi-segment `$id` is not covered by `forall @u in @users:*`.
-- **Asset-carrying vars stay unsupported.** `monetary` and `asset` vars are rejected with an error pointing to `number $n` with `[USD/2 $n]`. Only `number` and `account` vars become symbolic. `portion` vars are rejected too, pending a decision.
-- **Properties may name vars**, `$n` as an int and `$src` as an account, in a `prop` about one script and in a `step name on <script>:` scoped to one script. Never in `inv` (a state has no vars), never in an unscoped `step`.
-- Implementation choices: `meta()` reads are free values; account vars are encoded by a case split over the named accounts, the forall generic account and one fresh account, with a cap that fails as unsupported instead of weakening the answer; counterexamples print the var values and replay passes them to the VM.
+- **Asset-carrying vars stay unsupported.** `monetary` and `asset` vars are rejected with an error pointing to `number $n` with `[USD/2 $n]`. `portion` vars are rejected too, pending a decision: a symbolic fraction can make the arithmetic nonlinear.
+- **Properties may name vars**, `$n` as an int and `$src` as an account, in a `prop` about one script and in a `step name on <script>:` scoped to one script. Never in `inv` (a state has no vars), never in an unscoped `step`. A `string` var cannot be named: it is not an account.
+- **One guarded encoding, no case enumeration.** Each `account` or `string` var is a choice among finitely many candidate values, encoded once; the solver explores the aliasing. `--max-alternatives` (default 256) bounds the encoding and fails as unsupported above it, never with a weaker answer.
+
+## Account and string vars
+
+### Candidate values
+
+An `account` or `string` var is a free `Int`, `|var($src)|`, that indexes a list of candidate values, with the assertion `0 <= var < n`. The assertion is the domain of the var, not an assumption on it: the candidates hold one value per class of values that anything can tell apart, so checking them checks every value. The argument follows.
+
+A run depends on the value of a var only through the account names built from it. About such a name, only four things matter:
+
+1. whether it is a valid account name (`assert_valid_account`);
+2. which named account it is, if any. The named accounts are the ones a script or a property spells out, and `@world`, which the compiler compares every source with;
+3. which forall patterns of the properties it matches;
+4. which other names built from the vars it is equal to.
+
+Take two assignments of the vars that agree on these four points for every name the script builds. The two runs are the same up to a renaming of the accounts nobody names. The initial balances are universally quantified, and a property (after forall expansion) treats two unnamed accounts that match the same patterns alike. So the property holds on one run exactly when it holds on the other, and one assignment per class is enough.
+
+The candidates of an `account` var (`candidates.go`, `buildCandidates`):
+
+- every named account, `@world` included;
+- for every combination of patterns that an unnamed account can match, one made-up account, in as many copies as there are account vars so that the vars can hold different accounts of one class. The made-up names use segments `fresh0`, `fresh1`, ... that appear nowhere else. With the patterns `@a:*` and `@*:b` the classes are `fresh0` (neither), `a:fresh2`, `fresh4:b`, and the account `a:b` that matches both;
+- every name an interpolation of the script can build from its own candidates, so that the var can be that very account (`$dst` equal to `@users:$id`).
+
+The candidates of a `string` var used in an interpolation such as `@users:$id`:
+
+- the ids that spell a named account through some interpolation of the script (`alice` for `@users:alice`, `vip:pool` for `@users:vip:pool`);
+- one fresh id per combination of patterns that the built names can match, again in as many copies as there are such vars. Without a pattern this is one segment, `fresh0`. With `forall @u in @users:*` there is also `fresh1:fresh2`, which builds a name outside the pattern;
+- the empty string, which stands for every string that is not a list of segments. Only `assert_valid_account` inspects such a string, and it fails on all of them.
+
+The value is chosen per var, not per name, so `@users:$id` and `@wallets:$id` stay consistent. A `string` var that reaches no account name (metadata only) has the single candidate `""`.
+
+Two restrictions keep point 4 simple, and `scanStrings` rejects a script that breaks them. An interpolated name has exactly one var, which fills whole segments: then the name is valid exactly when the var is a valid list of segments. And two different interpolations must never build the same name (`@users:$a` and `@users:$b:hold` can, with `$a = x:hold`): then two names of different vars are equal only when both vars go through the same interpolation and are equal, or when an account var holds the whole name, and both cases have a candidate. `scanStrings` finds the interpolations by following every string through the program without regard to control flow, which can only add interpolations.
+
+A counterexample prints the value of each var, `$src = @world` or `$id = "vip:pool"`. A `fresh` name stands for any name that nobody spells out, and the replay runs the script on that very name. `TestCandidates` pins the lists; the tests of the next section are what show that they are enough.
+
+### Encoding
+
+A string register holds a guarded string: a list of alternatives, each a concrete string under a choice of candidates for the vars it was built from (`strings.go`). A constant is one alternative under the empty choice, so a script without `account` or `string` vars encodes exactly as before, byte for byte. `load_var<str>` gives one alternative per candidate; `add_string` is the product of the alternatives, dropping the pairs that give one var two values; `str_eq` is the disjunction of the choices under which the two sides are the same string, and still folds to a constant when both sides are constants; `assert_valid_account` is a fail site on the choices that give an invalid name.
+
+Each path also remembers the choices it has ruled out: the invalid ones after `assert_valid_account`, and on each side of a branch on a `str_eq` that depends on one var, the candidates the other side takes. That is how the unbounded-overdraft arm, taken when the source is `world`, sees only the `world` alternative of `$src`.
+
+A funds operation acts on every account its operand can name. `pull_account` reads the balance as an `ite` chain over the alternatives, computes one amount, and writes `bal(k) := ite(choice, bal(k) − amount, bal(k))` for each. A queue slot remembers the alternatives it was pulled from. `send_to_account` adds each take to `sent` of every source alternative and to `received` of every destination alternative, under their choices, and to `moved(a→d)` under both, skipping the pairs whose choices contradict each other. `save`, `balance` and `mark_rewind` are guarded the same way. The asset is never a var, so it stays a constant.
+
+A property that names an account var is lowered the same way: `before($src, USD/2)` is the `ite` chain of `before` over the candidates of `$src`, and `$src == @world` is the choice of the `world` candidate (`prove/accounts.go`). To evaluate a property on a concrete run, `prop.BindAccounts` first replaces each account var by its value.
 
 ## Reading the output
 
@@ -282,7 +344,7 @@ internal/prove/testdata/cases/simple-send.num: touches @dest, @src in USD/2; suc
 6 valid, 1 counterexample
 ```
 
-The header names the touched accounts and assets and answers two extra `check-sat`s, the model with `success` asserted and with `fails` asserted (`yes`, `no`, or `unknown` when the solver could not tell). Then one line per property with its status and the solver plus replay time, one block per property that is neither valid nor unknown, and the counts. A counterexample block shows the formula, the initial balances of every pair the model knows (property-only pairs included), the value of each `number` var under `variables:` (`$n = -1`, omitted for a script without vars), the outcome (`success`, or the failing IR instruction and the failure kind), and the value of each atom of the formula on the VM run.
+The header names the touched accounts and assets and answers two extra `check-sat`s, the model with `success` asserted and with `fails` asserted (`yes`, `no`, or `unknown` when the solver could not tell). Then one line per property with its status and the solver plus replay time, one block per property that is neither valid nor unknown, and the counts. A counterexample block shows the formula, the initial balances of every pair the model knows (property-only pairs included), the value of each var under `variables:` (`$n = -1`, `$src = @world`, `$id = "vip:pool"`, omitted for a script without vars), the outcome (`success`, or the failing IR instruction and the failure kind), and the value of each atom of the formula on the VM run.
 
 | status | icon | meaning | exit |
 | --- | --- | --- | --- |
@@ -318,15 +380,15 @@ The exit code is the worst status over all properties. A `tool-bug` block prints
 }
 ```
 
-A counterexample of a script with vars also carries `"vars": { "n": -1 }`, by name without the `$`, values as JSON numbers. `successReachable`/`failureReachable` are `null` when unknown; `failure` is present only when `outcome` is `"fails"`; balance amounts are JSON numbers, atom values are strings; a `tool-bug` result carries `modelVmDiffs`, and a solver or replay error carries `error`.
+A counterexample of a script with vars also carries `"vars": { "n": -1, "src": "world" }`, by name without the `$`: a JSON number for a `number` var, a JSON string for an `account` or `string` var. For a script with `account` or `string` vars the header lists the named accounts and then `any account through $src, $dest`, while `"accounts"` in the JSON also lists the made-up `fresh` names. `successReachable`/`failureReachable` are `null` when unknown; `failure` is present only when `outcome` is `"fails"`; balance amounts are JSON numbers, atom values are strings; a `tool-bug` result carries `modelVmDiffs`, and a solver or replay error carries `error`.
 
-Flags: `--prop` (repeatable) and `--props <file>`; `--solver z3|cvc5|<path>` (default `z3`; the executable's basename picks the arguments, `z3 -in -smt2 -t:<ms>` or `cvc5 --lang smt2 --tlimit=<ms>`, and any other executable is run with no arguments and must read SMT-LIB2 on stdin); `--timeout` (default `10s` per property, passed as the solver's own soft limit so it answers `unknown` instead of dying, with the process killed 2 s later; `0` disables both); `--emit-smt <dir>` writes each property's complete problem to `<dir>/<name>.smt2`, `--emit-smt -` prints them to stdout under `; ---- <name>` headers. The emitted text ends at `(assert (not property))`; append `(check-sat)` to reproduce a verdict outside the tool.
+Flags: `--prop` (repeatable) and `--props <file>`; `--solver z3|cvc5|<path>` (default `z3`; the executable's basename picks the arguments, `z3 -in -smt2 -t:<ms>` or `cvc5 --lang smt2 --tlimit=<ms>`, and any other executable is run with no arguments and must read SMT-LIB2 on stdin); `--timeout` (default `10s` per property, passed as the solver's own soft limit so it answers `unknown` instead of dying, with the process killed 2 s later; `0` disables both); `--max-alternatives <n>` (default 256) bounds the candidate values of an `account` or `string` var, and a script that needs more is unsupported; `--emit-smt <dir>` writes each property's complete problem to `<dir>/<name>.smt2`, `--emit-smt -` prints them to stdout under `; ---- <name>` headers. The emitted text ends at `(assert (not property))`; append `(check-sat)` to reproduce a verdict outside the tool.
 
 ## How the encoding works
 
-Every initial balance is a free `Int` named `|before(@src,USD/2)|`, and every `number` var a free `Int` named `|var($n)|`, declared after the balances; `load_var<int>` reads it, so the var flows through the encoding like any register. The compiler's `VarsEncoder.Layout` says which ints pool slot each var fills (`encode.IRVars` names the slots of IR input), and a replay builds the `vm.Vars` payload from the model's values with `encode.VMVars`. The IR has only forward jumps, so text order is execution order and one pass over the instructions suffices: each state write (a register, a running balance, a queue slot, a total) becomes a `define-fun` named after what it writes and the instruction index, `$r9@18` or `|bal(@src,USD/2)@18|`, so the script is a DAG that reads like the IR. A conditional jump clones the state with the condition conjoined into its reach guard and parks the clone on the target label; a label merges the fallthrough and the parked edges, every differing value becoming an `ite` chain over the edges' reach guards. Constant folding in the term constructors is load-bearing: `str_eq("src", "world")` folds to `false`, which kills the `@world` arm outright, and `lt_int(0, 100)` folds to `true`, which collapses the `max(0, amount)` diamond, so the simple send has no merge at all.
+Every initial balance is a free `Int` named `|before(@src,USD/2)|`, and every `number` var a free `Int` named `|var($n)|`, declared after the balances; `load_var<int>` reads it, so the var flows through the encoding like any register. An `account` or `string` var is a free `Int` of the same name that indexes its candidate values; [Account and string vars](#account-and-string-vars) describes them and what follows for strings and funds operations. The compiler's `VarsEncoder.Layout` says which ints pool slot each var fills (`encode.IRVars` names the slots of IR input), and a replay builds the `vm.Vars` payload from the model's values with `encode.VMVars`. The IR has only forward jumps, so text order is execution order and one pass over the instructions suffices: each state write (a register, a running balance, a queue slot, a total) becomes a `define-fun` named after what it writes and the instruction index, `$r9@18` or `|bal(@src,USD/2)@18|`, so the script is a DAG that reads like the IR. A conditional jump clones the state with the condition conjoined into its reach guard and parks the clone on the target label; a label merges the fallthrough and the parked edges, every differing value becoming an `ite` chain over the edges' reach guards. Constant folding in the term constructors is load-bearing: `str_eq("src", "world")` folds to `false`, which kills the `@world` arm outright, and `lt_int(0, 100)` folds to `true`, which collapses the `max(0, amount)` diamond, so the simple send has no merge at all.
 
-`pull_account` with an overdraft reads `available = max(0, balance + max(0, overdraft))` and takes `available`, or `max(0, cap)` when the cap is smaller; without an overdraft (the `@world` arm) it takes `max(0, cap)` without reading any balance; with neither it is an unconditional failure. What it takes becomes a queue slot and is subtracted from the running balance. `send_to_account` drains the slots in pull order, each `take = ite(rem > 0, min(slot, rem), 0)` for a capped send and the whole slot otherwise, and adds the takes to `sent` of the slot's account, `received` of the destination and `moved(a→d)`; a send without a destination (`kept`) refunds the takes to the running balances and touches no total. `save` clamps the running balance (`max(0, bal − amount)`, or `min(bal, 0)` for `save all`) and nothing else; `balance` reads the running balance. `mark_push` opens a region and `mark_rewind` repays every slot pulled inside it, guarded by which push opened the region when a region's end is reached from several pushes (`oneof`). A failing instruction defines a flag `fail@20 = alive ∧ cond` and continues with `alive ∧ ¬cond`, so the flags of different sites are never true together and the counterexample names the first failure; `fails` is their disjunction and every output is masked by it: `sent(k) = ite(fails, 0, …)`, `after(k) = before(k) + (received(k) − sent(k))`. Portions are exact rational linear forms over Int terms, `c₁·t₁ + … + c₀` with rational coefficients, so `mul_portion` by a constant, `add_portion` and comparisons stay linear and `portion_to_int` is `(div (D·form) D)` with `D` the common denominator; the whole problem is `QF_LIA`.
+`pull_account` with an overdraft reads `available = max(0, balance + max(0, overdraft))` and takes `available`, or `max(0, cap)` when the cap is smaller; without an overdraft (the `@world` arm) it takes `max(0, cap)` without reading any balance; with neither it is an unconditional failure. What it takes becomes a queue slot and is subtracted from the running balance. `send_to_account` drains the slots in pull order, each `take = ite(rem > 0, min(slot, rem), 0)` for a capped send and the whole slot otherwise, and adds the takes to `sent` of the slot's account, `received` of the destination and `moved(a→d)`; a send without a destination (`kept`) refunds the takes to the running balances and touches no total. `save` clamps the running balance (`max(0, bal − amount)`, or `min(bal, 0)` for `save all`) and nothing else; `balance` reads the running balance. `mark_push` opens a region and `mark_rewind` repays every slot pulled inside it, guarded by which push opened the region when a region's end is reached from several pushes (`oneof`). The VM fails closed when a pull is still queued at a `set_current_asset` or at the end of the run: the model has a fail site of kind `funds left in the queue` there, on the condition that some slot is positive (it folds away for compiled scripts, whose sends drain the queue). A failing instruction defines a flag `fail@20 = alive ∧ cond` and continues with `alive ∧ ¬cond`, so the flags of different sites are never true together and the counterexample names the first failure; `fails` is their disjunction and every output is masked by it: `sent(k) = ite(fails, 0, …)`, `after(k) = before(k) + (received(k) − sent(k))`. Portions are exact rational linear forms over Int terms, `c₁·t₁ + … + c₀` with rational coefficients, so `mul_portion` by a constant, `add_portion` and comparisons stay linear and `portion_to_int` is `(div (D·form) D)` with `D` the common denominator; the whole problem is `QF_LIA`.
 
 The compiled `send [USD/2 10] (source = @src destination = @dest)` has the overdraft pull at index 18, `check_enough_funds($r9, $r2)` at 20 and `send_to_account(account: $r10)` at 22, and encodes to exactly this (`internal/prove/encode/__snapshots__/encode_test.snap`):
 
@@ -358,10 +420,10 @@ The compiled `send [USD/2 10] (source = @src destination = @dest)` has the overd
 
 Per property, `prove.Problem` appends `; property <name>: <formula>`, `(define-fun property () Bool …)` and `(assert (not property))`; the driver adds `(check-sat)` and a `(get-value …)` of every input and output. A pair a property names and the script never touches gets a free `before`, `after` equal to it and zero totals (`Problem.AddKeys`).
 
-Three mechanisms keep the model honest. Every counterexample is replayed on the real VM, and a model the VM does not reproduce, or on which the property is not actually false, is a `tool-bug`, never a counterexample. Differential tests evaluate the model at concrete balances with `smt.Eval`, without a solver, and compare every output with `vm.Exec`: `encode/sweep_test.go` runs the spec corpus in `internal/interpreter/testdata/script-tests`, where 168 of 234 scripts encode (the rest use non-`number` vars, colors, scopes or scaling) and all 176 of their test cases agree, with the VM given the payload the compiler's own `VarsEncoder` builds from each case's vars; `TestNumberVarsAgreeWithVM` runs six scripts where a `number` var drives an amount, a cap, an overdraft bound, a save and an arithmetic expression on 200 random (balances, vars) draws each, negative values included; and `encode/funds_ir_test.go` does the same on hand-written IR for shapes the compiler never emits (a capped send smaller than the queue, a negative cap, an uncapped overdraft pull, an asset switch between pull and send, a queue left undrained, `kept` then send, `save` then pull). Finally `prove_test.go` cross-checks every `valid` verdict of the fixtures on 64 seeded random assignments of balances and `number` vars (values in `[-200, 400]`, one in four drawn from `{0, 50, 100, 150}`) run through the VM with the formula evaluated by `prop.Eval`; counterexample models are not pinned, since they depend on the solver, but each must replay-confirm.
+Three mechanisms keep the model honest. Every counterexample is replayed on the real VM, and a model the VM does not reproduce, or on which the property is not actually false, is a `tool-bug`, never a counterexample. Differential tests evaluate the model at concrete balances with `smt.Eval`, without a solver, and compare every output with `vm.Exec`: `encode/sweep_test.go` runs the spec corpus in `internal/interpreter/testdata/script-tests`, where 181 of 234 scripts encode (the rest use `asset`, `monetary` or `portion` vars, metadata, colors, scopes or scaling) and all 192 of their test cases agree, with the VM given the payload the compiler's own `VarsEncoder` builds from each case's vars (`Options.Candidates` adds the case's own account and string values to the candidates); `TestNumberVarsAgreeWithVM` runs six scripts where a `number` var drives an amount, a cap, an overdraft bound, a save and an arithmetic expression on 200 random (balances, vars) draws each, negative values included; `TestStringVarsAgreeWithVM` runs six scripts with `account` and `string` vars (plain sources and destinations, `oneof`, `save`, `balance()`, interpolations, an account var that can be an interpolated name) on 400 draws each over every candidate, `@world`, equal vars, multi-segment and invalid ids included; and `encode/funds_ir_test.go` does the same on hand-written IR for shapes the compiler never emits (a capped send smaller than the queue, a negative cap, an uncapped overdraft pull, an asset switch between pull and send, a queue left undrained, `kept` then send, `save` then pull). Finally `prove_test.go` cross-checks every `valid` verdict of the fixtures on 64 seeded random assignments of balances and vars (numbers in `[-200, 400]`, one in four drawn from `{0, 50, 100, 150}`; `account` and `string` vars from their candidates and from arbitrary values that no candidate list holds) run through the VM with the formula evaluated by `prop.Eval`, each forall expanded over the accounts of that run; counterexample models are not pinned, since they depend on the solver, but each must replay-confirm.
 
 ## Extension path
 
-`number` vars are symbolic inputs (see [Decided for script vars](#decided-for-script-vars)). Account vars are next. They also unlock `TestGeneratedScriptsAgreeWithVM`, which still encodes 0 of 200 generated scripts: 187 declare an account var, 2 an asset var, and 11 overflow a register bank. Account vars by case split: `$dest` is one of the k literal accounts or a fresh (k+1)-th, each key guarded by the alias it falls under, which keeps the touched set finite.
+`number`, `account` and `string` vars are symbolic inputs (see [Decided for script vars](#decided-for-script-vars)). `TestGeneratedScriptsAgreeWithVM` still encodes 0 of 200 generated scripts: 184 declare an `asset` var, 5 a `monetary` var, and 11 overflow a register bank, so it needs asset-carrying vars or a generator option to leave them out. Next for vars: account names built from two vars (`@users:$a:orders:$b`) and interpolations that can build the same name, which need candidates chosen jointly for the vars; a join of string registers that differ, which hand-written IR can produce and the compiler does not.
 
 Metadata reads become free symbols: `meta<int>` a free `Int`, `meta<str>` a free string that only `str_eq` against constants inspects, a finite case split per comparison. `forall`, `exists` and `sum` expand over the known accounts and assets as described under [Quantifiers](#quantifiers). Colors and scopes become extra dimensions of `encode.Key` (`problem.go` notes they are `""` in v1), with the property atoms growing matching arguments. Tagged monetary literals, `[USD/2 100]` as an int whose asset must match the atom it is compared with, are a typecheck rule rather than a new value.

@@ -6,6 +6,8 @@
 
 Make the prover (`numscript prove` and `numscript prove-system`) support scripts with `number` and `account` vars. Each var is symbolic: the prover checks every value of it. This is what makes realistic saved scripts provable.
 
+Status: steps 1 and 2 are done. `number`, `account` and `string` vars are symbolic.
+
 ## Where things are
 
 - Branch `feat/prove-invariants`. Locally it lives in the worktree `~/Documents/dev/formance/numscript-invariants`; in a cloud session, use the repository checkout.
@@ -66,48 +68,38 @@ Validation:
 - Existing `encode` sweep tests: `TestGeneratedScriptsAgreeWithVM` should now encode some generated scripts. Today 0 of 200 are encoded, and 189 of the rejections are because of vars.
 - Add fixtures with `number` vars: one where a negative `$n` is the counterexample, and one where `$n` appears in a property.
 
-### Step 2: account and string vars, one guarded encoding
+### Step 2: account and string vars (done, 2026-12-14, cloud session)
 
-Decided 2026-12-14: one encoding per script, not one per aliasing case (decision 5). The solver explores the aliasing itself, in one call per property, and the problem grows with vars × candidates instead of exponentially.
+Done on branch `claude/pensive-curie-vhn8kj`, 3 commits on top of the merge with `main`:
 
-Facts checked on the compiler (`numscript ir`):
-- A plain `account $d` is `load_var<str>` with no `assert_valid_account` after it. `VarsEncoder.Encode` rejects invalid account names, so the var ranges over valid account names only.
-- `@users:$id` needs `#![feature("experimental-account-interpolation")]`. `$id` is a `string` var, the name is built with `add_string` and checked by `assert_valid_account`. So `string` vars become symbolic too. A `string` var used only in metadata is harmless: metadata is not modeled.
+1. `fix(prove): follow main` and `fix(compiler): classify assembler capacity errors again`. The merge with `main` left the branch broken: `ir.ErrProgramTooLarge` no longer exists, the VM now fails closed when funds stay queued (modeled as a new fail kind, `QueuedFunds`; `vm.ErrSetAssetWithQueuedFunds` and `vm.ErrEndWithQueuedFunds` are exported for it), and `capacityError` wrapped the wrong call in `compiler.Compile`.
+2. `feat(prove): check scripts for every value of their account and string vars`.
 
-Representation:
-- A string register becomes a **guarded string**: a finite list of alternatives `(guard, concrete string)` whose guards are exclusive and cover the reach. A constant is one alternative guarded by `true`, so every script without vars encodes exactly as today, and the existing snapshot must not change.
-- A string var is a free `Int` id `|var($d)|` with an alternative per candidate value, `id = i → value_i`, and an assert `0 <= id < n` (the only constraint, and it is the domain itself, not an assumption: decision 1 holds).
-- Operations on guarded strings:
-  - `add_string`: the product of the alternatives, guards conjoined, equal results merged.
-  - `str_eq`: the disjunction of the guard pairs whose values are equal. It folds to a constant when every alternative is concrete and they agree, so `str_eq("src", "world")` still kills the `@world` arm.
-  - `assert_valid_account`: a fail site whose condition is the disjunction of the guards of invalid alternatives.
-  - A join at a label merges alternatives by value, guards or-ed with the edges' reach guards. This replaces today's "string register $rN takes different values on joining paths" rejection.
-- Funds operations with a guarded account (`pull_account`, `send_to_account`, `save`, `balance`): one concrete `Key` per alternative, each read and write guarded. A read is `ite(g1, bal(k1), ite(g2, bal(k2), …))`, a write is `bal(ki) := ite(gi, new, old)` for every alternative. A queue slot records its guarded account, and a send adds each take to `sent`, `received` and `moved` per alternative pair, under the conjoined guards.
-- The current asset stays a constant: asset-carrying vars stay rejected (decision 3).
-- Keep a safety bound on the encoding: `--max-alternatives` on `prove` and `prove-system`, default 256 alternatives per string register (it bounds the `add_string` products). Above it, return `UnsupportedError` naming the register, the count and the flag, never a weaker answer.
+prove.md is up to date: read "Account and string vars" (candidate values and the soundness argument, encoding) and "Decided for script vars".
 
-Candidate values, the core of the soundness argument (write it in prove.md):
-- Every account the scripts or the spec name, and `world` always (decision 1).
-- Witnesses for the accounts no script names. Two unnamed accounts behave alike when they agree on: membership in every forall pattern, validity, the segment structure the interpolation prefixes see, and equality with the other vars. So one witness per class and per var is complete:
-  - For each segment count used by a pattern, the product over positions of (the literals some pattern has at that position, plus a fresh segment), keeping the unnamed names and one per distinct membership vector. Pattern intersections are covered this way: `@a:*` and `@*:b` give the witness `a:b`.
-  - One witness that matches no pattern (a segment count no pattern uses).
-  - m copies of each class with fresh names, one per var, so all vars can be pairwise distinct as well as equal.
-  - Witnesses are real valid account names (for example `fresh0`, `users:fresh1`), so replay can run them as they are.
-- For a `string` var: the suffixes that make an interpolated name equal to a named account, a one-segment fresh value, a multi-segment fresh value (`fresh0:fresh1`, decision 1), and an invalid value (for example the empty string) so that `assert_valid_account` can fail. Choose the value of the var, not of each interpolated name, so that `@users:$id` and `@wallets:$id` stay consistent.
-- `forall` expansion: the instances become the named matching accounts, the witnesses matching the pattern, and the generic account `g`. `g` is never a candidate, so it stays untouched by every run and keeps meaning "every other matching account". This replaces "g must be allowed to alias the var" in prove.md.
+What differs from the plan:
 
-Reports and replay:
-- A counterexample reads each id from the model and prints `$d = @users:fresh1`, with a note that a fresh name stands for any account no script names in the same class.
-- Replay passes the concrete strings as the var values, through `VMVars` extended to the strings pool.
-- Properties may name an account var, `$src`, wherever an account goes (`before($src, USD/2)`, `$src != @world`). In the guarded encoding an atom over `$src` is an `ite` over its alternatives. `prop.Expand` and the typechecker need the account form of a var: decision 4 still applies (single-script `prop` and scoped `step` only).
-- IR input: its `str<i>` vars have no declared type. Treat them as `string` vars, so an `str<i>` reaching an account operand goes through `assert_valid_account` or is used directly. Decide whether the direct use must be restricted to valid names, and document it.
+- **Guards are structural, not terms.** An alternative of a string is a concrete string under a choice `var = candidate` for each var it was built from (`encode/strings.go`). Contradicting choices are dropped without the solver, and each path remembers the choices it ruled out (`assert_valid_account`, a branch on a `str_eq` of one var).
+- **A join of string registers that differ is still rejected** ("takes different values on joining paths"), as before. The compiler never emits it. Supporting it needs guards that mix path conditions with choices.
+- **Restrictions that keep the candidates complete**, each rejected as unsupported: an account name built from two vars (`@users:$a:$b`); two different interpolations that can build the same name (`@users:$a` and `@users:$b:hold`); a var that does not fill whole segments. See `checkTemplates` and `templateOf` in `encode/candidates.go`.
+- **`world` and the named accounts**: the candidates include every account the scripts or the properties spell out. With `account` or `string` vars the typo check on account names in properties is off.
+- **IR input**: an `str<i>` var is a `string` var. It can be an account operand only after `assert_valid_account`; a direct use is rejected ("assert_valid_account must check it first"). It cannot be named in a property.
+- **`TestGeneratedScriptsAgreeWithVM` still encodes 0 of 200**: every generated script also declares an `asset` or `monetary` var (decision 3), or overflows a register bank. `TestStringVarsAgreeWithVM` covers account and string vars instead.
+- `Options.Candidates` (encode) adds concrete values to a var's candidates. The differential tests use it to run given payloads.
 
-Validation:
-- The guarded encoding with constant strings must produce byte-identical SMT for every existing fixture (`encode_test.snap`, and the spec corpus encodes the same 168 scripts plus the account-var ones).
-- `TestGeneratedScriptsAgreeWithVM` should now encode most of the 187 generated scripts with an account var. Feed it the generated var values, plus random draws over the candidates including `world` and multi-segment ids.
-- Extend the `system_test.go` random walk to draw account and string var values, including `world`, named accounts, fresh and multi-segment ids, and invalid ids.
-- Mutation checks: drop a witness class (for example the multi-segment one) and confirm a fixture or the walk catches it; force a refuted verdict to "proved" and confirm the walk catches it.
-- Update prove.md: "Decided for script vars" (implementation choices), Quantifiers ("With vars"), Supported scripts tables (the joining-paths string rejection is gone), and the encoding section.
+Validation done:
+
+- Existing snapshot unchanged; the spec corpus encodes 181 of 234 scripts (was 168), 192 cases agree with the VM.
+- Fixtures: `account-var`, `interpolated`, `mixed-vars`, `invalid-id` in `testdata/cases`; `testdata/system/p2p`.
+- The fixture cross-check and the system random walk give the vars arbitrary values outside the candidate lists and check each forall on every account of the run.
+- Mutation checks, each caught by a test other than `TestCandidates`: no multi-segment witness, one copy per class, no interpolated names for account vars, no invalid id, no pattern classes, no named-derived ids, narrowing swapped, guards dropped in pull and send, `assert_valid_account` dropped, a refuted verdict forced to "proved".
+- Not run in the cloud session: `golangci-lint` (the installed binary is built with Go 1.25 and refuses the module) and `just generate` (no `antlr4`). Run `just pre-commit` locally: the `Dirty` CI job was failing on the PR before this work.
+
+### Next steps
+
+- Review the restrictions above against real saved scripts: two-var account names are the most likely one to matter.
+- `portion` vars: still a pending decision (decision 3).
+- A generator option to leave out asset-carrying vars would make `TestGeneratedScriptsAgreeWithVM` useful.
 
 ## Environment gotchas
 
@@ -120,7 +112,7 @@ Validation:
 - Run before handing back: `gofmt -l internal/`, `go test ./...`, and `go test ./internal/prove/prop -run '^$' -fuzz=FuzzParse -fuzztime=30s`.
 - Wallet demo: in `internal/prove/testdata/system/wallet/` run
   `go run ../../../../../cmd/numscript prove-system wallet.spec deposit.num transfer.num fee.num withdraw.num`.
-- No commit attribution lines. Do not push.
+- No commit attribution lines. Do not push from the local worktree; a cloud session pushes to its own `claude/...` branch only.
 
 
 ## Open questions for the user
