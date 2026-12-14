@@ -41,6 +41,13 @@ func tree(e Expr) string {
 			name = "max"
 		}
 		return "(" + name + " " + strings.Join(parts, " ") + ")"
+	case *Forall:
+		return fmt.Sprintf("(forall @%s %s %s)", e.Var, e.Pattern, tree(e.Body))
+	case *AccountCmp:
+		if e.Eq {
+			return fmt.Sprintf("(== @%s @%s)", e.L, e.R)
+		}
+		return fmt.Sprintf("(!= @%s @%s)", e.L, e.R)
 	}
 	panic(fmt.Sprintf("tree: unknown node %T", e))
 }
@@ -83,6 +90,12 @@ func sameExpr(a, b Expr) bool {
 			}
 		}
 		return true
+	case *Forall:
+		b, ok := b.(*Forall)
+		return ok && a.Var == b.Var && a.Pattern.String() == b.Pattern.String() && sameExpr(a.Body, b.Body)
+	case *AccountCmp:
+		b, ok := b.(*AccountCmp)
+		return ok && *a == AccountCmp{Range: a.Range, L: b.L, R: b.R, Eq: b.Eq}
 	}
 	return false
 }

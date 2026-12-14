@@ -27,9 +27,12 @@ const (
 	Sent
 	Received
 	Moved
+	// Bal is the balance of an account in a ledger state. It appears only in
+	// invariants (KindInv), which are formulas over one state.
+	Bal
 )
 
-var atomKindNames = [...]string{"before", "after", "sent", "received", "moved"}
+var atomKindNames = [...]string{"before", "after", "sent", "received", "moved", "bal"}
 
 func (k AtomKind) String() string { return atomKindNames[k] }
 
@@ -121,19 +124,55 @@ type (
 		Account string
 		Asset   string
 	}
+	// Forall binds Var (a bare account name) to every account matching
+	// Pattern. It is only allowed at the top of a formula and is eliminated by
+	// Expand before typechecking, lowering or evaluation.
+	Forall struct {
+		parser.Range
+		Var     string
+		Pattern Pattern
+		Body    Expr
+	}
+	// AccountCmp compares two account names. Expand folds it to a BoolLit.
+	AccountCmp struct {
+		parser.Range
+		L, R string
+		Eq   bool
+	}
 )
 
-func (*IntLit) expr()   {}
-func (*BoolLit) expr()  {}
-func (*Success) expr()  {}
-func (*Fails) expr()    {}
-func (*AtomExpr) expr() {}
-func (*Unary) expr()    {}
-func (*Binary) expr()   {}
-func (*MinMax) expr()   {}
-func (*Delta) expr()    {}
+func (*IntLit) expr()     {}
+func (*BoolLit) expr()    {}
+func (*Success) expr()    {}
+func (*Fails) expr()      {}
+func (*AtomExpr) expr()   {}
+func (*Unary) expr()      {}
+func (*Binary) expr()     {}
+func (*MinMax) expr()     {}
+func (*Delta) expr()      {}
+func (*Forall) expr()     {}
+func (*AccountCmp) expr() {}
+
+// PropKind says how a property is checked.
+type PropKind int
+
+const (
+	// KindProp is a property of one run of one script (`prop`).
+	KindProp PropKind = iota
+	// KindInv is a state invariant (`inv`): a formula over bal() that must
+	// hold in every ledger state reachable by running the scripts.
+	KindInv
+	// KindStep is a property of one run of any script, from any state that
+	// satisfies the invariants (`step`).
+	KindStep
+)
+
+var propKindNames = [...]string{"prop", "inv", "step"}
+
+func (k PropKind) String() string { return propKindNames[k] }
 
 type Property struct {
+	Kind    PropKind
 	Name    string
 	Formula Expr
 	Range   parser.Range

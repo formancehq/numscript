@@ -44,7 +44,10 @@ func (s Status) String() string {
 func (s Status) MarshalText() ([]byte, error) { return []byte(s.String()), nil }
 
 type Result struct {
+	// Property is the checked property; its formula is quantifier-free
+	// (Declared holds the formula as written, with its forall).
 	Property prop.Property
+	Declared prop.Expr
 	Status   Status
 	Duration time.Duration
 	// SMT is the complete problem the solver was given.
@@ -60,6 +63,14 @@ type Result struct {
 	// Replayed is the property's value on the VM run: false on a
 	// counterexample, true means ToolBug.
 	Replayed bool
+}
+
+// DeclaredFormula is the formula as the user wrote it.
+func (r Result) DeclaredFormula() prop.Expr {
+	if r.Declared != nil {
+		return r.Declared
+	}
+	return r.Property.Formula
 }
 
 type Report struct {

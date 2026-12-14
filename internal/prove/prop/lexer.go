@@ -147,18 +147,37 @@ func (l *lexer) next() token {
 	switch {
 	case c == '@':
 		l.advance()
-		if !isAccountChar(l.peek()) {
+		if !isAccountChar(l.peek()) && l.peek() != '*' {
 			return l.invalid(start, "expected an account name after '@'")
 		}
-		for {
+		// A segment is a name or, in an account pattern, a lone '*'.
+		segment := func() bool {
+			if l.peek() == '*' {
+				l.advance()
+				return !isAccountChar(l.peek())
+			}
+			if !isAccountChar(l.peek()) {
+				return false
+			}
 			for isAccountChar(l.peek()) {
 				l.advance()
 			}
+			return l.peek() != '*'
+		}
+		for {
+			if !segment() {
+				return l.invalid(start, "an account segment is a name or a lone '*'")
+			}
+			// A ':' followed by a blank ends the token: it is the separator
+			// of `forall @x in @users:*: ...`.
 			if l.peek() != ':' {
 				break
 			}
+			if n := l.peekAt(1); n == ' ' || n == '\t' || n == '\r' || n == '\n' || n == -1 {
+				break
+			}
 			l.advance()
-			if !isAccountChar(l.peek()) {
+			if !isAccountChar(l.peek()) && l.peek() != '*' {
 				return l.invalid(start, "expected an account segment after ':'")
 			}
 		}

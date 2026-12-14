@@ -22,6 +22,8 @@ func prec(e Expr) int {
 		return precNot
 	case *Binary:
 		return binaryOps[e.Op].prec
+	case *Forall:
+		return precLowest
 	}
 	return precAtom
 }
@@ -54,6 +56,15 @@ func dumpTo(sb *strings.Builder, e Expr) {
 		sb.WriteString(e.Atom.String())
 	case *Delta:
 		fmt.Fprintf(sb, "delta(@%s, %s)", e.Account, e.Asset)
+	case *Forall:
+		fmt.Fprintf(sb, "forall @%s in %s: ", e.Var, e.Pattern)
+		dumpTo(sb, e.Body)
+	case *AccountCmp:
+		op := "=="
+		if !e.Eq {
+			op = "!="
+		}
+		fmt.Fprintf(sb, "@%s %s @%s", e.L, op, e.R)
 	case *MinMax:
 		if e.IsMax {
 			sb.WriteString("max(")

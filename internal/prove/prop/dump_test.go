@@ -22,6 +22,10 @@ var roundTripFormulas = []string{
 	"received(@users:001, USD/2) / 2 * 3 == 1000000",
 	"success or fails and (true or false)",
 	"1 - -1 == 2 and not not success",
+	"forall @u in @users:*: bal(@u, USD/2) >= 0",
+	"forall @x in accounts: @x != @world => bal(@x, USD/2) >= 0",
+	"forall @u in @a:*:b: success => after(@u, USD/2) >= 0",
+	"not @a == @b and (forall @u in accounts: true)",
 }
 
 func TestDumpRoundTrip(t *testing.T) {

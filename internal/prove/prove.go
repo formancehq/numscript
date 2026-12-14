@@ -52,10 +52,28 @@ func Check(ctx context.Context, instrs []ir.Instr, props []prop.Property, opts O
 
 	var extraKeys []encode.Key
 	var extraMoves []encode.MoveKey
-	for _, pr := range props {
-		if errs := prop.Typecheck(pr.Formula, known); len(errs) != 0 {
+	declared := make([]prop.Expr, len(props))
+	expandedProps := make([]prop.Property, len(props))
+	for i, pr := range props {
+		if pr.Kind != prop.KindProp {
+			return nil, PropertyError{Property: pr, Errors: []prop.Error{{Range: pr.Range, Msg: pr.Kind.String() + " is about every script: check it with prove-system"}}}
+		}
+		expanded, generics, errs := prop.Expand(pr.Formula, p.Accounts)
+		if len(errs) != 0 {
 			return nil, PropertyError{Property: pr, Errors: errs}
 		}
+		for _, g := range generics {
+			known.Accounts[g] = struct{}{}
+		}
+		if errs := prop.Typecheck(expanded, known); len(errs) != 0 {
+			return nil, PropertyError{Property: pr, Errors: errs}
+		}
+		if errs := prop.CheckKind(pr.Kind, expanded); len(errs) != 0 {
+			return nil, PropertyError{Property: pr, Errors: errs}
+		}
+		declared[i] = pr.Formula
+		pr.Formula = expanded
+		expandedProps[i] = pr
 		for _, a := range prop.Atoms(pr.Formula) {
 			if a.Kind == prop.Moved {
 				extraMoves = append(extraMoves, encode.MoveKey{From: a.Account, To: a.Account2, Asset: a.Asset})
@@ -69,8 +87,10 @@ func Check(ctx context.Context, instrs []ir.Instr, props []prop.Property, opts O
 	report := &Report{Problem: p}
 	report.SuccessReachable = reachable(ctx, p, p.Success, opts.Solver)
 	report.FailureReachable = reachable(ctx, p, p.Fails, opts.Solver)
-	for _, pr := range props {
-		report.Results = append(report.Results, checkOne(ctx, instrs, p, pr, opts.Solver))
+	for i, pr := range expandedProps {
+		res := checkOne(ctx, instrs, p, pr, opts.Solver)
+		res.Declared = declared[i]
+		report.Results = append(report.Results, res)
 	}
 	return report, nil
 }

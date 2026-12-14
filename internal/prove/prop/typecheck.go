@@ -112,6 +112,11 @@ func (c *checker) infer(e Expr) sort_ {
 			c.want(a, sortInt)
 		}
 		return sortInt
+	case *AccountCmp:
+		return sortBool
+	case *Forall:
+		c.err(e, "internal: forall must be expanded before typechecking")
+		return sortBool
 	}
 	panic(fmt.Sprintf("prop.Typecheck: unknown node %T", e))
 }

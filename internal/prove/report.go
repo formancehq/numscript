@@ -63,7 +63,7 @@ func (r *Report) Pretty(title string) string {
 		if res.Status == Valid || res.Status == Unknown {
 			continue
 		}
-		fmt.Fprintf(w, "\n%s %s: %s\n", statusIcon(res.Status), res.Property.Name, prop.Dump(res.Property.Formula))
+		fmt.Fprintf(w, "\n%s %s: %s\n", statusIcon(res.Status), res.Property.Name, prop.Dump(res.DeclaredFormula()))
 		switch res.Status {
 		case Counterexample, ToolBug:
 			if res.Before != nil {
@@ -103,10 +103,14 @@ func (r *Report) Pretty(title string) string {
 }
 
 func (r *Report) outcomeLine(o encode.Outcome) string {
+	return outcomeLine(r.Problem, o)
+}
+
+func outcomeLine(p *encode.Problem, o encode.Outcome) string {
 	if o.Success {
 		return "success"
 	}
-	for _, s := range r.Problem.FailSites {
+	for _, s := range p.FailSites {
 		if s.Index == o.FailIndex {
 			return fmt.Sprintf("fails at instruction %d `%s`: %s", o.FailIndex, s.Text, o.FailKind)
 		}
@@ -195,7 +199,7 @@ func (r *Report) JSON(title string) ([]byte, error) {
 	for _, res := range r.Results {
 		jr := jsonResult{
 			Name:       res.Property.Name,
-			Formula:    prop.Dump(res.Property.Formula),
+			Formula:    prop.Dump(res.DeclaredFormula()),
 			Status:     res.Status,
 			DurationMs: res.Duration.Milliseconds(),
 		}

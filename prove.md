@@ -42,20 +42,21 @@ Both commands are registered as hidden experimental commands in `internal/cmd/ro
 
 | token | form | notes |
 | --- | --- | --- |
-| ACCOUNT | `@` then segments of `[a-zA-Z0-9_-]+` joined by `:` | as numscript: `@src`, `@users:001`, `@a-b` |
+| ACCOUNT | `@` then segments of `[a-zA-Z0-9_-]+` joined by `:` | as numscript: `@src`, `@users:001`, `@a-b`; in a `forall` pattern a segment may be a lone `*` (`@users:*`). A `:` followed by a blank ends the token, so `forall @u in @users:*: ...` lexes |
 | ASSET | `[A-Z][A-Z0-9]*` optionally `/[0-9]+` | as numscript: `USD/2`, `COIN` |
 | INT | `[0-9]+` with `_` between digit groups | `1_000_000`; no sign, `-` is an operator |
 | NAME | `[a-z_][a-z0-9_]*` | keywords and property names |
 | operators | `( ) , : + - * / % == != < <= > >= => <=>` | a lone `=` is "unexpected character '='" |
 | comments | `//` to end of line, `/* ... */` | an unterminated block comment is an error |
 
-Whitespace and newlines are insignificant. Keywords: `before after sent received moved delta success fails and or not true false prop min max`. Three token kinds are lexed only to be rejected with a pointed message: `$name` ("script variables are not supported in properties yet"), `"string"` ("strings are not supported in properties"), and `[` where an expression is expected ("monetary literals are not allowed in properties; amounts are plain integers in the asset's minor unit: write 100"). The names `forall exists in accounts assets` ("quantifiers are not supported yet"), `sum` ("sums are not supported yet") and `meta` ("metadata is not supported yet") are reserved the same way.
+Whitespace and newlines are insignificant. Keywords: `before after sent received moved delta bal success fails and or not true false prop inv step forall in accounts min max`. Three token kinds are lexed only to be rejected with a pointed message: `$name` ("script variables are not supported in properties yet"), `"string"` ("strings are not supported in properties"), and `[` where an expression is expected ("monetary literals are not allowed in properties; amounts are plain integers in the asset's minor unit: write 100"). The names `exists` ("existential quantifiers are not supported"), `assets` ("quantifiers over assets are not supported yet"), `sum` ("sums are not supported yet") and `meta` ("metadata is not supported yet") are reserved the same way.
 
 ### Grammar
 
 ```
-file        = { "prop" NAME ":" formula } ;
-inline      = [ NAME ":" ] formula ;                  the --prop form
+file        = { ("prop" | "inv" | "step") NAME ":" top } ;
+inline      = [ NAME ":" ] top ;                      the --prop form
+top         = "forall" ACCOUNT "in" (ACCOUNT | "accounts") ":" formula | formula ;
 formula     = iff ;
 iff         = implies [ "<=>" implies ] ;             non-associative
 implies     = disj [ "=>" implies ] ;                 right-associative
@@ -67,7 +68,8 @@ sum         = term { ("+" | "-") term } ;
 term        = unary { ("*" | "/" | "%") unary } ;
 unary       = "-" unary | primary ;
 primary     = INT | "true" | "false" | "success" | "fails" | "(" formula ")"
-            | ("before" | "after" | "sent" | "received" | "delta") "(" ACCOUNT "," ASSET ")"
+            | ("before" | "after" | "sent" | "received" | "delta" | "bal") "(" ACCOUNT "," ASSET ")"
+            | ACCOUNT ("==" | "!=") ACCOUNT
             | "moved" "(" ACCOUNT "," ACCOUNT "," ASSET ")"
             | ("min" | "max") "(" sum "," sum { "," sum } ")" ;
 ```
@@ -94,6 +96,8 @@ primary     = INT | "true" | "false" | "success" | "fails" | "(" formula ")"
 | `received(@a, X)` | int | total posted into `a` in `X` |
 | `moved(@a, @b, X)` | int | total posted from `a` to `b` in `X` |
 | `delta(@a, X)` | int | sugar for `after(@a, X) - before(@a, X)` |
+| `bal(@a, X)` | int | balance of `a` in `X` in one ledger state; only in `inv` (see [Systems](#systems-invariants-of-a-closed-set-of-scripts)) |
+| `@a == @b`, `@a != @b` | bool | account names; useful with a bound account (`@x != @world`) |
 | `success`, `fails` | bool | the run committed / aborted; each is the negation of the other |
 | `min(x, y, ...)`, `max(x, y, ...)` | int | at least two integer arguments |
 
@@ -180,13 +184,53 @@ The known accounts and assets, which the typechecker holds property atoms to, ar
 
 The implicit universal over initial balances is the whole meaning of "holds". Every `before(@a, X)` is a free `Int`; the prover asserts `model ∧ ¬φ` and asks whether it is satisfiable. `unsat` means no balance falsifies φ; a model is one concrete counterexample. The user never writes this quantifier.
 
-Over accounts and assets: possible without SMT quantifiers, useful, not in v1. Without vars the touched (account, asset) set is finite and fixed at encode time, so `forall @x in accounts: ψ` is a finite conjunction over it, `exists` a finite disjunction, each plus one "untouched" witness whose delta is 0, and `sum(@x in accounts: delta(@x, USD/2)) == 0` is a finite sum. The two properties that want this, conservation and "nobody but @world ends negative", are aggregates over that set. The syntax is reserved (`forall exists sum in accounts assets`) and the report header prints the touched set, so the hand-written expansion is easy today: `simple-send.num`'s `conservation` is `delta(@src, USD/2) + delta(@dest, USD/2) == 0`.
+Over accounts: `forall @x in P: ψ`, once, at the top of a formula, where `P` is `accounts` or a pattern such as `@users:*` (a `*` segment matches exactly one segment). `prop.Expand` eliminates it before typechecking: without vars the accounts the scripts name are a finite set, so the forall becomes the conjunction of `ψ[x := a]` for each named account `a` matching `P`, plus `ψ[x := g]` for one generic account `g` (named after the pattern, `@users:*`, or `@<any>` for `accounts`) that stands for every matching account no script names. No script touches `g`, so `g` behaves like each of those accounts. At the top of the formula the expansion is exact: refuting it refutes the forall, with `g` or a named account as the witness. Under `not`, `=>` or `<=>` the quantifier would flip into an existential, so it is rejected there ("forall is only allowed at the top of a formula, once"). Account comparisons fold to constants, and `g` differs from every named account. `forall @x in accounts: @x != @src => sent(@x, USD/2) == 0` is valid on `simple-send.num`. `exists` and `sum` stay reserved: conservation is still the hand-written `delta(@src, USD/2) + delta(@dest, USD/2) == 0`.
 
 Over integers: possible in principle, quantified linear integer arithmetic is decidable, and not needed. The implicit universal already covers "for any balance", and an existential over an amount is a fresh free variable. The cost would be robustness: a quantified problem leaves `QF_LIA`, and `unknown` stops meaning "timeout".
 
-With vars later: account-typed vars make the touched set symbolic. The finite expansion survives by case-splitting on aliasing, `$dest` is one of the k literal accounts or a fresh (k+1)-th, which is also why an SMT quantifier will still not be needed then.
+With vars later: account-typed vars make the touched set symbolic. The finite expansion survives by case-splitting on aliasing, `$dest` is one of the k literal accounts or a fresh (k+1)-th, which is also why an SMT quantifier will still not be needed then. The generic account is the fresh one: `g` must then be allowed to alias the var.
 
-v1 ships only the implicit universal.
+## Systems: invariants of a closed set of scripts
+
+`numscript prove-system <spec> <script>...` assumes the given scripts are the only transactions the ledger ever runs, any number of times and in any order, starting from the ledger where every balance is 0. Under that assumption it proves properties of every reachable state, which a single-script check cannot: `prove` quantifies over every initial balance, negative and unreachable ones included, while a system knows which states can actually occur. The assumption is the caller's to enforce (no inline scripts, no raw postings, no reverts, no imports).
+
+The spec file holds two declaration kinds:
+
+| declaration | formula over | checked as |
+| --- | --- | --- |
+| `inv name: φ` | `bal(@a, X)` only: one ledger state | induction, below |
+| `step name: ψ` | the run atoms (`before`, `after`, `sent`, ...) | for every script, from every state satisfying all the invariants |
+
+Both take a top-level `forall`. `prop` is rejected in a spec (it is about one script), and `inv`/`step` are rejected by `prove`.
+
+An invariant is proved by induction. Base: φ holds when every balance is 0, evaluated without the solver. Step: for every script, `model ∧ ⋀ invariants[bal := before] ∧ ¬φ[bal := after]` is unsat. The step assumes all the invariants together, so a set can be inductive when none of its members is alone, and the result is that their conjunction holds in every reachable state. A failed run applies nothing, so only successful runs can break an invariant. Every script is encoded over every (account, asset) pair the spec names, padded with `AddKeys`, so a pair a script does not touch keeps its balance.
+
+A refuted step is a counterexample to induction: a state that satisfies every invariant from which the script breaks φ. It is replayed on the VM like any counterexample, but it is not necessarily a bug, because the state may be unreachable. Either the script does break φ from a reachable state, or the invariants are too weak to exclude that state and need strengthening. `testdata/system/wallet` shows both. With `weak.spec`, `world_only_issues: bal(@world, USD/2) <= 0` is true but not inductive: the step for `withdraw` starts from `@users:bob = 51, @world = 0`, where a user holds money `@world` never issued. Adding `conservation` (the four balances sum to 0, `wallet.spec`) excludes that state and every invariant is proved. Adding `advance.num`, which lets `@users:bob` overdraw by 20, refutes `users_non_negative` from a reachable state: a real bug.
+
+A step property holds from every state satisfying the invariants. It is sound for the system only when every invariant is proved, and the report warns otherwise.
+
+```
+$ numscript prove-system wallet.spec deposit.num transfer.num fee.num withdraw.num
+system of 4 scripts: deposit, transfer, fee, withdraw
+accounts: @fees, @users:alice, @users:bob, @world in USD/2
+assumption: these scripts are the only transactions, run in any order from the all-zero ledger
+
+invariants (induction: they hold at zero, and every script preserves all of them together)
+  ✓ users_non_negative            proved      zero ✓  deposit ✓  transfer ✓  fee ✓  withdraw ✓
+  ✓ fees_non_negative             proved      zero ✓  deposit ✓  transfer ✓  fee ✓  withdraw ✓
+  ✓ world_only_issues             proved      zero ✓  deposit ✓  transfer ✓  fee ✓  withdraw ✓
+  ✓ conservation                  proved      zero ✓  deposit ✓  transfer ✓  fee ✓  withdraw ✓
+
+step properties (every run of every script, from any state satisfying the invariants)
+  ✓ fees_never_decrease           valid       deposit ✓  transfer ✓  fee ✓  withdraw ✓
+  ✓ runs_keep_users_non_negative  valid       deposit ✓  transfer ✓  fee ✓  withdraw ✓
+```
+
+Exit codes: 0 everything proved; 1 an invariant is not proved or a step has a counterexample; 2 otherwise only unknowns; 3 an invalid spec, an unsupported script, a missing solver, or a model the VM disagrees with. `--emit-smt <dir>` writes one problem per (declaration, script).
+
+Tests: `system_test.go` checks the wallet verdicts, and for every proved invariant and valid step runs 50 random walks of 40 scripts on the VM from zero, requiring each reached state and each run to satisfy them. Forcing the overdraft system's verdicts to "proved" makes that walk fail within a few steps.
+
+Not yet: invariants need user-written strengthening (no inference: a CHC encoding for z3's Spacer would find them for literal accounts), `sum` over a pattern (the way to state conservation over `@users:*` is a ghost total updated by the deltas of the matching accounts), history counters, an initial state other than zero, and, as everywhere, script vars. With account vars the step's case split over aliasing also has to cover the generic account.
 
 ## Reading the output
 

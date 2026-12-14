@@ -99,20 +99,20 @@ func binaryOp(t token) (opInfo, bool) {
 }
 
 var reservedNames = map[string]string{
-	"forall":   "quantifiers are not supported yet",
-	"exists":   "quantifiers are not supported yet",
-	"in":       "quantifiers are not supported yet",
-	"accounts": "quantifiers are not supported yet",
-	"assets":   "quantifiers are not supported yet",
-	"sum":      "sums are not supported yet",
-	"meta":     "metadata is not supported yet",
+	"exists": "existential quantifiers are not supported",
+	"assets": "quantifiers over assets are not supported yet",
+	"sum":    "sums are not supported yet",
+	"meta":   "metadata is not supported yet",
 }
 
 var keywords = map[string]bool{
 	"before": true, "after": true, "sent": true, "received": true, "moved": true, "delta": true,
 	"success": true, "fails": true, "and": true, "or": true, "not": true, "true": true, "false": true,
 	"prop": true, "min": true, "max": true,
+	"inv": true, "step": true, "bal": true, "forall": true, "in": true, "accounts": true,
 }
+
+var declKinds = map[string]PropKind{"prop": KindProp, "inv": KindInv, "step": KindStep}
 
 type bailout struct{}
 
@@ -198,8 +198,9 @@ func ParseFile(src string) ([]Property, []Error) {
 	p.run(func() {
 		for p.cur().kind != tokEOF {
 			kw := p.cur()
-			if !p.isName("prop") {
-				p.fail(kw.rng, "expected 'prop' but found "+found(kw))
+			kind, ok := declKinds[kw.text]
+			if kw.kind != tokName || !ok {
+				p.fail(kw.rng, "expected 'prop', 'inv' or 'step' but found "+found(kw))
 			}
 			p.advance()
 			name := p.expect(tokName, "a property name")
@@ -209,7 +210,7 @@ func ParseFile(src string) ([]Property, []Error) {
 				p.errs = append(p.errs, Error{Range: name.rng, Msg: fmt.Sprintf("property %q is defined twice", name.text)})
 			}
 			seen[name.text] = true
-			props = append(props, Property{Name: name.text, Formula: f, Range: span(kw.rng, f.GetRange())})
+			props = append(props, Property{Kind: kind, Name: name.text, Formula: f, Range: span(kw.rng, f.GetRange())})
 		}
 	})
 	if len(p.errs) == 0 && len(props) == 0 {
@@ -307,6 +308,8 @@ func (p *parserState) parsePrimary() Expr {
 		return e
 	case tokName:
 		return p.parseName(t)
+	case tokAccount:
+		return p.parseAccountCmp(t)
 	case tokVar:
 		p.fail(t.rng, "script variables are not supported in properties yet")
 	case tokString:
@@ -341,6 +344,10 @@ func (p *parserState) parseName(t token) Expr {
 		return p.parseAtomCall(Received)
 	case "moved":
 		return p.parseAtomCall(Moved)
+	case "bal":
+		return p.parseAtomCall(Bal)
+	case "forall":
+		return p.parseForall(t)
 	case "delta":
 		p.advance()
 		p.expect(tokLParen, "'('")
@@ -399,4 +406,40 @@ func (p *parserState) parseMinMax(name token) Expr {
 		p.fail(rng, name.text+" takes at least two arguments")
 	}
 	return &MinMax{Range: rng, IsMax: name.text == "max", Args: args}
+}
+
+// parseForall parses `forall @x in (@pattern | accounts): formula`; the body
+// extends as far as possible.
+func (p *parserState) parseForall(kw token) Expr {
+	p.advance()
+	v := p.expect(tokAccount, "a bound account such as @u")
+	if strings.ContainsAny(v.text[1:], ":*") {
+		p.fail(v.rng, "a bound account is a plain name such as @u")
+	}
+	if !p.isName("in") {
+		p.fail(p.cur().rng, "expected 'in' but found "+found(p.cur()))
+	}
+	p.advance()
+	var pattern Pattern
+	if p.isName("accounts") {
+		p.advance()
+		pattern = Pattern{All: true}
+	} else {
+		pattern = ParsePattern(p.expect(tokAccount, "an account pattern such as @users:* or 'accounts'").text[1:])
+	}
+	p.expect(tokColon, "':'")
+	body := p.parseBinary(precLowest)
+	return &Forall{Range: span(kw.rng, body.GetRange()), Var: v.text[1:], Pattern: pattern, Body: body}
+}
+
+// parseAccountCmp parses `@a == @b` or `@a != @b`.
+func (p *parserState) parseAccountCmp(l token) Expr {
+	p.advance()
+	op := p.cur()
+	if op.kind != tokEq && op.kind != tokNe {
+		p.fail(op.rng, "an account can only be compared with == or != to another account, found "+found(op))
+	}
+	p.advance()
+	r := p.expect(tokAccount, "an account")
+	return &AccountCmp{Range: span(l.rng, r.rng), L: l.text[1:], R: r.text[1:], Eq: op.kind == tokEq}
 }
