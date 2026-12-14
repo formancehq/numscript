@@ -20,6 +20,10 @@ import (
 
 type Options struct {
 	Solver smt.Solver
+	// MaxAlternatives bounds the candidate values of an account or string
+	// variable (0 for encode.DefaultMaxAlternatives). Above it a script is
+	// unsupported, never checked on fewer values.
+	MaxAlternatives int
 }
 
 // PropertyError is a property that does not parse or typecheck.
@@ -40,16 +44,22 @@ func (e PropertyError) Error() string {
 // property holds when it is true for every initial balance and every value
 // of the script's variables.
 func Check(ctx context.Context, s Script, props []prop.Property, opts Options) (*Report, error) {
-	p, err := encode.Encode(s.Instrs, s.Vars, nil, nil)
+	names, patterns := spelled(props)
+	p, err := encode.EncodeWith(s.Instrs, encode.Options{Vars: s.Vars, Accounts: names, Patterns: patterns, MaxAlternatives: opts.MaxAlternatives})
 	if err != nil {
 		return nil, err
 	}
-	known := prop.Known{Accounts: map[string]struct{}{}, Assets: map[string]struct{}{}, Vars: map[string]struct{}{}}
-	for _, v := range p.VarNames() {
-		known.Vars[v] = struct{}{}
-	}
+	known := prop.Known{Accounts: map[string]struct{}{}, Assets: map[string]struct{}{}}
+	knownVars(p, &known)
+	universe := p.Accounts
 	for _, a := range p.Accounts {
 		known.Accounts[a] = struct{}{}
+	}
+	if len(p.StrVars) != 0 {
+		// a variable can be any account, so a property may name any; and the
+		// accounts it names are instances of a forall like the touched ones
+		known.Accounts = nil
+		universe = sortedUnion(p.Accounts, names)
 	}
 	for _, a := range p.Assets {
 		known.Assets[a] = struct{}{}
@@ -63,12 +73,14 @@ func Check(ctx context.Context, s Script, props []prop.Property, opts Options) (
 		if pr.Kind != prop.KindProp {
 			return nil, PropertyError{Property: pr, Errors: []prop.Error{{Range: pr.Range, Msg: pr.Kind.String() + " is about every script: check it with prove-system"}}}
 		}
-		expanded, generics, errs := prop.Expand(pr.Formula, p.Accounts)
+		expanded, generics, errs := prop.Expand(prop.BindVars(pr.Formula, isAccountVar(known)), universe)
 		if len(errs) != 0 {
 			return nil, PropertyError{Property: pr, Errors: errs}
 		}
 		for _, g := range generics {
-			known.Accounts[g] = struct{}{}
+			if known.Accounts != nil {
+				known.Accounts[g] = struct{}{}
+			}
 		}
 		if errs := prop.CheckKind(pr, expanded); len(errs) != 0 {
 			return nil, PropertyError{Property: pr, Errors: errs}
@@ -79,13 +91,15 @@ func Check(ctx context.Context, s Script, props []prop.Property, opts Options) (
 		declared[i] = pr.Formula
 		pr.Formula = expanded
 		expandedProps[i] = pr
-		for _, a := range prop.Atoms(pr.Formula) {
-			switch a.Kind {
-			case prop.Var:
-			case prop.Moved:
-				extraMoves = append(extraMoves, encode.MoveKey{From: a.Account, To: a.Account2, Asset: a.Asset})
-			default:
-				extraKeys = append(extraKeys, encode.Key{Account: a.Account, Asset: a.Asset})
+		for _, atom := range prop.Atoms(pr.Formula) {
+			for _, a := range atomInstances(p, atom) {
+				switch a.Kind {
+				case prop.Var:
+				case prop.Moved:
+					extraMoves = append(extraMoves, encode.MoveKey{From: a.Account, To: a.Account2, Asset: a.Asset})
+				default:
+					extraKeys = append(extraKeys, encode.Key{Account: a.Account, Asset: a.Asset})
+				}
 			}
 		}
 	}
@@ -112,7 +126,7 @@ func reachable(ctx context.Context, p *encode.Problem, flag smt.Term, solver smt
 }
 
 func resolver(p *encode.Problem) func(prop.Atom) smt.Term {
-	return func(a prop.Atom) smt.Term {
+	return overAccounts(p, func(a prop.Atom) smt.Term {
 		k := encode.Key{Account: a.Account, Asset: a.Asset}
 		switch a.Kind {
 		case prop.Var:
@@ -133,13 +147,13 @@ func resolver(p *encode.Problem) func(prop.Atom) smt.Term {
 			return p.Moved[encode.MoveKey{From: a.Account, To: a.Account2, Asset: a.Asset}]
 		}
 		panic("unknown atom kind")
-	}
+	})
 }
 
 // Problem returns the SMT-LIB2 text of a property's problem: the model, the
 // property, and the assertion of its negation.
 func Problem(p *encode.Problem, pr prop.Property) string {
-	property := prop.Lower(pr.Formula, resolver(p), p.Success)
+	property := lower(p, pr.Formula)
 	var sb strings.Builder
 	sb.WriteString(p.Text())
 	sb.WriteString("\n; property ")
@@ -154,7 +168,7 @@ func Problem(p *encode.Problem, pr prop.Property) string {
 
 func checkOne(ctx context.Context, instrs []ir.Instr, p *encode.Problem, pr prop.Property, solver smt.Solver) (result Result) {
 	start := time.Now()
-	result = Result{Property: pr, SMT: Problem(p, pr)}
+	result = Result{Property: pr, SMT: Problem(p, pr), Problem: p}
 	defer func() { result.Duration = time.Since(start) }()
 
 	res, err := solver.CheckSat(ctx, result.SMT, append(p.InputNames(), p.OutputNames()...))
@@ -184,7 +198,7 @@ func checkOne(ctx context.Context, instrs []ir.Instr, p *encode.Problem, pr prop
 	}
 	result.Replay = replay
 	result.Diffs = encode.Compare(model, replay)
-	result.Replayed = prop.Eval(pr.Formula, lookup(before, vars, replay), replay.Success)
+	result.Replayed = holds(pr.Formula, before, vars, replay)
 	if len(result.Diffs) != 0 || result.Replayed {
 		result.Status = ToolBug
 		return result
@@ -194,8 +208,9 @@ func checkOne(ctx context.Context, instrs []ir.Instr, p *encode.Problem, pr prop
 }
 
 // lookup evaluates run atoms on concrete initial balances, var values and a
-// run outcome (missing values are 0).
-func lookup(before map[encode.Key]*big.Int, vars map[string]*big.Int, out encode.Outcome) func(prop.Atom) *big.Int {
+// run outcome (missing values are 0). The atoms name no account variable:
+// prop.BindAccounts replaces them first.
+func lookup(before map[encode.Key]*big.Int, vars encode.VarValues, out encode.Outcome) func(prop.Atom) *big.Int {
 	orZero := func(v *big.Int) *big.Int {
 		if v == nil {
 			return new(big.Int)
@@ -206,7 +221,7 @@ func lookup(before map[encode.Key]*big.Int, vars map[string]*big.Int, out encode
 		k := encode.Key{Account: a.Account, Asset: a.Asset}
 		switch a.Kind {
 		case prop.Var:
-			return orZero(vars[a.Var])
+			return orZero(vars.Ints[a.Var])
 		case prop.Before:
 			return orZero(before[k])
 		case prop.After:
@@ -229,7 +244,7 @@ func lookup(before map[encode.Key]*big.Int, vars map[string]*big.Int, out encode
 // counterexample, in source order of first appearance.
 func (r Result) AtomValues() []AtomValue {
 	look := lookup(r.Before, r.Vars, r.Replay)
-	atoms := prop.Atoms(r.Property.Formula)
+	atoms := prop.Atoms(prop.BindAccounts(r.Property.Formula, r.Vars.Strs))
 	out := make([]AtomValue, len(atoms))
 	for i, a := range atoms {
 		out[i] = AtomValue{Atom: a, Value: look(a)}
@@ -241,4 +256,15 @@ func (r Result) AtomValues() []AtomValue {
 type AtomValue struct {
 	Atom  prop.Atom
 	Value *big.Int
+}
+
+func sortedUnion(a, b []string) []string {
+	set := map[string]struct{}{}
+	for _, x := range a {
+		set[x] = struct{}{}
+	}
+	for _, x := range b {
+		set[x] = struct{}{}
+	}
+	return sortedSet(set)
 }

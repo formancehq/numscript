@@ -11,11 +11,13 @@ import (
 	"time"
 
 	"github.com/formancehq/numscript/internal/compiler"
+	"github.com/formancehq/numscript/internal/funds"
 	"github.com/formancehq/numscript/internal/ir"
 	"github.com/formancehq/numscript/internal/parser"
 	"github.com/formancehq/numscript/internal/prove/encode"
 	"github.com/formancehq/numscript/internal/prove/prop"
 	"github.com/formancehq/numscript/internal/prove/smt"
+	"github.com/formancehq/numscript/internal/typecheck"
 	"github.com/stretchr/testify/require"
 )
 
@@ -47,8 +49,9 @@ func loadScript(t *testing.T, path string) Script {
 }
 
 // randomInputs draws initial balances for keys and values for the number
-// vars in [-200, 400], one in four from {0, 50, 100, 150}.
-func randomInputs(rng *rand.Rand, keys []encode.Key, vars []string) (map[encode.Key]*big.Int, map[string]*big.Int) {
+// vars in [-200, 400], one in four from {0, 50, 100, 150}, and a candidate
+// value for each account and string var.
+func randomInputs(rng *rand.Rand, keys []encode.Key, p *encode.Problem) (map[encode.Key]*big.Int, encode.VarValues) {
 	draw := func() *big.Int {
 		if rng.Intn(4) == 0 {
 			return big.NewInt([]int64{0, 50, 100, 150}[rng.Intn(4)])
@@ -59,25 +62,57 @@ func randomInputs(rng *rand.Rand, keys []encode.Key, vars []string) (map[encode.
 	for _, k := range keys {
 		before[k] = draw()
 	}
-	values := map[string]*big.Int{}
-	for _, v := range vars {
-		values[v] = draw()
+	values := encode.VarValues{Ints: map[string]*big.Int{}, Strs: map[string]string{}}
+	for _, v := range p.VarNames() {
+		values.Ints[v] = draw()
+	}
+	for _, v := range p.StrVars {
+		values.Strs[v.Name] = v.Candidates[rng.Intn(len(v.Candidates))]
 	}
 	return before, values
 }
 
 // crossCheck runs the script on random initial balances and var values and
 // requires the property to hold on each: the only guard against an unsound
-// "valid".
-func crossCheck(t *testing.T, instrs []ir.Instr, p *encode.Problem, pr prop.Property, seed int64) {
+// "valid". Account and string vars take their candidate values and arbitrary
+// ones, and a forall is checked on every account of the run.
+func crossCheck(t *testing.T, instrs []ir.Instr, p *encode.Problem, res Result, seed int64) {
 	t.Helper()
 	rng := rand.New(rand.NewSource(seed))
 	for trial := 0; trial < 64; trial++ {
-		before, vars := randomInputs(rng, p.Keys, p.VarNames())
+		before, vars := randomInputs(rng, p.Keys, p)
+		accounts := map[string]struct{}{}
+		for _, k := range p.Keys {
+			if !prop.IsGenericAccount(k.Account) {
+				accounts[k.Account] = struct{}{}
+			}
+		}
+		for _, v := range p.StrVars {
+			if rng.Intn(2) == 0 {
+				value := arbitrary[rng.Intn(len(arbitrary))]
+				if v.Type != typecheck.TypeAccount || funds.ValidateAccount(value) {
+					vars.Strs[v.Name] = value
+				}
+			}
+			if v.Type == typecheck.TypeAccount {
+				accounts[vars.Strs[v.Name]] = struct{}{}
+			}
+		}
 		replay, err := encode.Replay(context.Background(), instrs, p.VMVars(vars), before, p.Keys, p.MoveKeys)
 		require.NoError(t, err)
-		require.True(t, prop.Eval(pr.Formula, lookup(before, vars, replay), replay.Success),
-			"property %q is false on the vm for balances %v, vars %v", pr.Name, before, vars)
+		for k := range replay.After {
+			accounts[k.Account] = struct{}{}
+		}
+		for k := range accounts {
+			key := encode.Key{Account: k, Asset: "USD/2"}
+			if before[key] == nil && rng.Intn(2) == 0 {
+				before[key] = big.NewInt(int64(rng.Intn(301)) - 100)
+			}
+		}
+		replay, err = encode.Replay(context.Background(), instrs, p.VMVars(vars), before, p.Keys, p.MoveKeys)
+		require.NoError(t, err)
+		require.True(t, holds(expandOver(t, res.DeclaredFormula(), p, accounts), before, vars, replay),
+			"property %q is false on the vm for balances %v, vars %v", res.Property.Name, before, vars)
 	}
 }
 
@@ -126,7 +161,7 @@ func TestCases(t *testing.T) {
 				require.True(t, ok, "no expectation for property %q", res.Property.Name)
 				require.Equal(t, want, res.Status.String(), "property %q: %v %v", res.Property.Name, res.Err, res.Diffs)
 				if res.Status == Valid {
-					crossCheck(t, script.Instrs, report.Problem, res.Property, int64(i))
+					crossCheck(t, script.Instrs, report.Problem, res, int64(i))
 				}
 			}
 		})
@@ -182,14 +217,14 @@ func TestNegativeVarCounterexample(t *testing.T) {
 	require.NoError(t, err)
 	res := report.Results[0]
 	require.Equal(t, Counterexample, res.Status)
-	require.Negative(t, res.Vars["amount"].Sign())
+	require.Negative(t, res.Vars.Ints["amount"].Sign())
 	require.Equal(t, encode.NegativeAmount, res.Replay.FailKind)
 
 	out := report.Pretty("number-var-negative.num")
-	require.Contains(t, out, "  variables:\n    $amount = "+res.Vars["amount"].String()+"\n")
+	require.Contains(t, out, "  variables:\n    $amount = "+res.Vars.Ints["amount"].String()+"\n")
 	js, err := report.JSON("number-var-negative.num")
 	require.NoError(t, err)
-	require.Contains(t, string(js), `"vars": {`+"\n"+`          "amount": `+res.Vars["amount"].String())
+	require.Contains(t, string(js), `"vars": {`+"\n"+`          "amount": `+res.Vars.Ints["amount"].String())
 }
 
 func TestVarPropertyErrors(t *testing.T) {

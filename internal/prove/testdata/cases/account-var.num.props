@@ -1,1 +1,12 @@
-prop whatever: success
+prop conserves: delta($src, USD/2) + delta($dest, USD/2) == 0
+// false: $src may be @world, which pays without funds
+prop needs_funds: success and $n > 0 => before($src, USD/2) >= $n
+prop needs_funds_unless_world: success and $src != @world and $n > 0 => before($src, USD/2) >= $n
+// false: $src and $dest may be the same account
+prop dest_credited: success => delta($dest, USD/2) == $n
+prop dest_credited_when_distinct: success and $src != $dest => delta($dest, USD/2) == $n
+prop others_untouched: forall @x in accounts: @x != $src and @x != $dest => delta(@x, USD/2) == 0
+// false: $dest may be @treasury
+prop treasury_untouched: delta(@treasury, USD/2) == 0
+// false: $src and $dest may be two different accounts that nobody names
+prop strangers_do_not_trade: $src != @world and $src != @treasury and $dest != @world and $dest != @treasury => delta($dest, USD/2) == 0

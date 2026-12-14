@@ -1,0 +1,11 @@
+#![feature("experimental-account-interpolation")]
+
+vars {
+  string $id
+}
+
+// a cash advance: any user may go 20 below zero
+send [USD/2 20] (
+  source = @users:$id allowing overdraft up to [USD/2 20]
+  destination = @users:$id:card
+)

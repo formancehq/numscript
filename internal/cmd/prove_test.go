@@ -67,9 +67,17 @@ func TestProvePropsFileAndEmitSMT(t *testing.T) {
 	require.Contains(t, string(emitted), "(assert (not property))")
 
 	// an unsupported script is a hard error
+	require.NoError(t, os.WriteFile(scriptPath, []byte(`vars { asset $a }
+send [$a 10] (source = @src destination = @dest)`), 0o644))
+	require.ErrorContains(t, proveScript(scriptPath, ProveArgs{Solver: "z3", OutFormatOpt: OutputFormatPretty}), "cannot prove: unsupported: asset variable $a is not supported")
+
+	// an account var is checked for every account, @world included, and a
+	// script that needs more candidate values than allowed is unsupported
 	require.NoError(t, os.WriteFile(scriptPath, []byte(`vars { account $d }
 send [USD/2 10] (source = @src destination = $d)`), 0o644))
-	require.ErrorContains(t, proveScript(scriptPath, ProveArgs{Solver: "z3", OutFormatOpt: OutputFormatPretty}), "cannot prove: unsupported: account variable $d is not supported yet")
+	require.NoError(t, os.WriteFile(scriptPath+".props", []byte(`prop credited: success and $d != @src => delta($d, USD/2) == 10`), 0o644))
+	require.NoError(t, proveScript(scriptPath, ProveArgs{Solver: "z3", Timeout: 5 * time.Second, OutFormatOpt: OutputFormatPretty}))
+	require.ErrorContains(t, proveScript(scriptPath, ProveArgs{Solver: "z3", MaxAlternatives: 1, OutFormatOpt: OutputFormatPretty}), "more than 1 (raise --max-alternatives)")
 
 	// a number var is a free input that properties can name
 	require.NoError(t, os.WriteFile(scriptPath, []byte(`vars { number $n }

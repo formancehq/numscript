@@ -40,8 +40,9 @@ var atomKindNames = [...]string{"before", "after", "sent", "received", "moved", 
 func (k AtomKind) String() string { return atomKindNames[k] }
 
 // Atom is a quantity of the run. Accounts are bare names, without the '@';
-// Account2 is set for Moved only. A Var atom has only Var, the variable's
-// name without the '$'.
+// an account given by an account variable of the script is its name with
+// the '$' ("$src"), which no account name can be. Account2 is set for Moved
+// only. A Var atom has only Var, the number variable's name without the '$'.
 type Atom struct {
 	Kind     AtomKind
 	Account  string
@@ -55,9 +56,27 @@ func (a Atom) String() string {
 		return "$" + a.Var
 	}
 	if a.Kind == Moved {
-		return fmt.Sprintf("moved(@%s, @%s, %s)", a.Account, a.Account2, a.Asset)
+		return fmt.Sprintf("moved(%s, %s, %s)", AccountText(a.Account), AccountText(a.Account2), a.Asset)
 	}
-	return fmt.Sprintf("%s(@%s, %s)", a.Kind, a.Account, a.Asset)
+	return fmt.Sprintf("%s(%s, %s)", a.Kind, AccountText(a.Account), a.Asset)
+}
+
+// IsVarAccount says whether an account of the AST is an account variable,
+// and gives the variable's name without the '$'.
+func IsVarAccount(account string) (string, bool) {
+	if len(account) > 1 && account[0] == '$' {
+		return account[1:], true
+	}
+	return "", false
+}
+
+// AccountText is an account of the AST as the DSL writes it: `@name`, or
+// `$name` for an account variable.
+func AccountText(account string) string {
+	if _, ok := IsVarAccount(account); ok {
+		return account
+	}
+	return "@" + account
 }
 
 type Expr interface {
@@ -141,7 +160,8 @@ type (
 		Pattern Pattern
 		Body    Expr
 	}
-	// AccountCmp compares two account names. Expand folds it to a BoolLit.
+	// AccountCmp compares two account names. Expand folds it to a BoolLit,
+	// unless a side is an account variable.
 	AccountCmp struct {
 		parser.Range
 		L, R string

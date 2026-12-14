@@ -13,9 +13,11 @@ import (
 
 // A script variable is a free input of the model, like an initial balance: the
 // prover checks every value the VM accepts, with no assumption on it. A
-// `number` var is an Int named var($n). The other types are not modeled yet.
+// `number` var is an Int named var($n). An `account` or `string` var is an
+// Int of the same name that indexes its candidate values (candidates.go).
+// The other types are not modeled.
 
-// VarName is the SMT symbol of a number variable (name without the '$').
+// VarName is the SMT symbol of a variable (name without the '$').
 func VarName(name string) string { return "var($" + name + ")" }
 
 // IRVars names the variables an IR program loads, for input that has no
@@ -44,10 +46,22 @@ func IRVars(instrs []ir.Instr) []compiler.VarLayout {
 	return out
 }
 
+// strVar is an `account` or `string` variable: a free Int that indexes its
+// candidate values.
+type strVar struct {
+	name  string
+	typ   typecheck.Type
+	slot  uint16
+	cands []string
+}
+
+func (v *strVar) sym() smt.Term { return smt.Symbol(VarName(v.name), smt.SortInt) }
+
 // checkVars rejects the declarations the encoder does not model and indexes
-// the number vars by their ints pool slot.
+// the others by the pool slot they fill.
 func (e *encoder) checkVars(vars []compiler.VarLayout) error {
 	e.intVars = map[uint16]string{}
+	e.strSlots = map[uint16]int{}
 	for _, v := range vars {
 		reason := ""
 		switch v.Type {
@@ -61,16 +75,22 @@ func (e *encoder) checkVars(vars []compiler.VarLayout) error {
 			e.intVars[v.Ints[0]] = v.Name
 			e.vars = append(e.vars, v)
 			continue
+		case typecheck.TypeAccount, typecheck.TypeString:
+			if len(v.Strs) != 1 || len(v.Ints) != 0 {
+				return fmt.Errorf("encode: %s variable $%s does not fill exactly one strings slot", v.Type, v.Name)
+			}
+			if prev, ok := e.strSlots[v.Strs[0]]; ok {
+				return fmt.Errorf("encode: variables $%s and $%s share strings slot %d", e.strVars[prev].name, v.Name, v.Strs[0])
+			}
+			e.strSlots[v.Strs[0]] = len(e.strVars)
+			e.strVars = append(e.strVars, &strVar{name: v.Name, typ: v.Type, slot: v.Strs[0]})
+			continue
 		case typecheck.TypeMonetary:
 			reason = fmt.Sprintf("monetary variable $%s is not supported: declare `number $%s` and write the monetary as `[USD/2 $%s]`", v.Name, v.Name, v.Name)
 		case typecheck.TypeAsset:
 			reason = fmt.Sprintf("asset variable $%s is not supported: write the asset literally, with a `number $n` for the amount: `[USD/2 $n]`", v.Name)
 		case typecheck.TypePortion:
 			reason = fmt.Sprintf("portion variable $%s is not supported", v.Name)
-		case typecheck.TypeAccount:
-			reason = fmt.Sprintf("account variable $%s is not supported yet", v.Name)
-		case typecheck.TypeString:
-			reason = fmt.Sprintf("string variable $%s is not supported", v.Name)
 		default:
 			reason = fmt.Sprintf("variable $%s has type %s, which is not supported", v.Name, v.Type)
 		}
@@ -79,10 +99,20 @@ func (e *encoder) checkVars(vars []compiler.VarLayout) error {
 	return nil
 }
 
-// loadVar models load_var: a number var is its free input.
+// loadVar models load_var: a number var is its free input, a string var the
+// guarded string of its candidates.
 func (e *encoder) loadVar(pos int, in ir.LoadVar) error {
 	if _, isInt := in.Typ.(ir.VarInt); !isInt {
-		return e.unsupported(pos, "string variables are not supported")
+		v, ok := e.strSlots[in.Index]
+		if !ok {
+			return fmt.Errorf("encode: instruction %d loads strings slot %d, which no account or string variable fills", pos, in.Index)
+		}
+		alts := make([]strAlt, len(e.strVars[v].cands))
+		for c, s := range e.strVars[v].cands {
+			alts[c] = strAlt{when: assign{{v, c}}, s: s}
+		}
+		e.cur.regs[in.Dest] = regVal{s: strVal{known: true, alts: alts}}
+		return nil
 	}
 	name, ok := e.intVars[in.Index]
 	if !ok {
@@ -92,9 +122,16 @@ func (e *encoder) loadVar(pos int, in ir.LoadVar) error {
 	return nil
 }
 
-// VMVars builds the vm.Vars that give each number variable its value in
-// values (missing ones are 0).
-func VMVars(vars []compiler.VarLayout, values map[string]*big.Int) *vm.Vars {
+// VarValues are concrete values of a script's variables, by name without
+// the '$': Ints for number vars, Strs for account and string vars.
+type VarValues struct {
+	Ints map[string]*big.Int
+	Strs map[string]string
+}
+
+// VMVars builds the vm.Vars that give each variable its value in values (a
+// missing number is 0, a missing string is empty).
+func VMVars(vars []compiler.VarLayout, values VarValues) *vm.Vars {
 	out := &vm.Vars{Version: vm.CurrentBytecodeVersion}
 	for _, v := range vars {
 		for _, i := range v.Ints {
@@ -107,10 +144,13 @@ func VMVars(vars []compiler.VarLayout, values map[string]*big.Int) *vm.Vars {
 				out.StringsPool = append(out.StringsPool, "")
 			}
 		}
-		if v.Type == typecheck.TypeNumber && len(v.Ints) == 1 {
-			if n := values[v.Name]; n != nil {
+		switch {
+		case v.Type == typecheck.TypeNumber && len(v.Ints) == 1:
+			if n := values.Ints[v.Name]; n != nil {
 				out.IntsPool[v.Ints[0]].Set(n)
 			}
+		case (v.Type == typecheck.TypeAccount || v.Type == typecheck.TypeString) && len(v.Strs) == 1:
+			out.StringsPool[v.Strs[0]] = values.Strs[v.Name]
 		}
 	}
 	return out

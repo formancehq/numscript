@@ -9,26 +9,40 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/formancehq/numscript/internal/funds"
 	"github.com/formancehq/numscript/internal/prove/encode"
 	"github.com/formancehq/numscript/internal/prove/prop"
 	"github.com/formancehq/numscript/internal/prove/smt"
+	"github.com/formancehq/numscript/internal/typecheck"
 	"github.com/stretchr/testify/require"
 )
 
 const walletDir = "testdata/system/wallet"
 
+const p2pDir = "testdata/system/p2p"
+
 func loadSystem(t *testing.T, names ...string) []Script {
+	t.Helper()
+	return loadSystemFrom(t, walletDir, names...)
+}
+
+func loadSystemFrom(t *testing.T, dir string, names ...string) []Script {
 	t.Helper()
 	var scripts []Script
 	for _, n := range names {
-		scripts = append(scripts, loadScript(t, filepath.Join(walletDir, n+".num")))
+		scripts = append(scripts, loadScript(t, filepath.Join(dir, n+".num")))
 	}
 	return scripts
 }
 
 func loadSpec(t *testing.T, name string) []prop.Property {
 	t.Helper()
-	content, err := os.ReadFile(filepath.Join(walletDir, name))
+	return loadSpecFrom(t, walletDir, name)
+}
+
+func loadSpecFrom(t *testing.T, dir, name string) []prop.Property {
+	t.Helper()
+	content, err := os.ReadFile(filepath.Join(dir, name))
 	require.NoError(t, err)
 	props, errs := prop.ParseFile(string(content))
 	require.Empty(t, errs)
@@ -137,12 +151,69 @@ func TestSystemVars(t *testing.T) {
 			require.Equal(t, "deposit_n", st.Results[0].Script)
 		}
 		if st.Property.Name == "deposit_positive" {
-			require.Equal(t, "0", st.Results[0].Vars["n"].String())
+			require.Equal(t, "0", st.Results[0].Vars.Ints["n"].String())
 		}
 	}
 	require.Contains(t, r.Pretty(), "  variables:\n    $n = 0\n")
 	require.Equal(t, 1, r.ExitCode())
 	randomWalk(t, ctx, scripts, r)
+}
+
+// Account and string vars make each script a family of transactions over
+// every account: the invariants hold for every user, and the steps scoped
+// to a script name its account vars.
+func TestSystemAccountVars(t *testing.T) {
+	requireZ3(t)
+	ctx := context.Background()
+	scripts := loadSystemFrom(t, p2pDir, "deposit", "transfer", "withdraw", "payout")
+	r, err := CheckSystem(ctx, scripts, loadSpecFrom(t, p2pDir, "p2p.spec"), Options{Solver: smt.Solver{}})
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{
+		"inv users_non_negative":             "",
+		"inv treasury_non_negative":          "",
+		"step transfer_leaves_world":         "",
+		"step deposit_credits":               "",
+		"step deposit_is_paid_by_world":      "",
+		"step payout_leaves_world":           "payout=counterexample",
+		"step payout_leaves_world_otherwise": "",
+		"step payout_spares_treasury":        "payout=counterexample",
+	}, statuses(r))
+	require.True(t, r.InvariantsProved())
+	for _, st := range r.Steps {
+		switch st.Property.Name {
+		case "payout_leaves_world":
+			vars := st.Results[0].Vars.Strs
+			require.True(t, vars["from"] == "world" || vars["to"] == "world", "vars %v", vars)
+		case "payout_spares_treasury":
+			require.Equal(t, "treasury", st.Results[0].Vars.Strs["from"])
+		}
+	}
+	require.Contains(t, r.Pretty(), "    $from = @treasury\n")
+	randomWalk(t, ctx, scripts, r)
+}
+
+// An overdraft on any user breaks the non-negativity of users: the
+// counterexample is a user nobody names.
+func TestSystemAccountVarsOverdraft(t *testing.T) {
+	requireZ3(t)
+	scripts := loadSystemFrom(t, p2pDir, "deposit", "transfer", "withdraw", "advance")
+	props, errs := prop.ParseFile("inv users_non_negative: forall @u in @users:*: bal(@u, USD/2) >= 0")
+	require.Empty(t, errs)
+	r, err := CheckSystem(context.Background(), scripts, props, Options{Solver: smt.Solver{}})
+	require.NoError(t, err)
+	require.Equal(t, "advance=counterexample", statuses(r)["inv users_non_negative"])
+	cti := r.Invariants[0].Preserved[3]
+	id := cti.Vars.Strs["id"]
+	require.True(t, cti.Problem.IsFresh(id), "$id = %q", id)
+	require.Negative(t, cti.Replay.After[encode.Key{Account: "users:" + id, Asset: "USD/2"}].Sign())
+
+	// an invariant about deeper accounts is broken by an id of two segments
+	props, errs = prop.ParseFile("inv deep_users_non_negative: forall @u in @users:*:*: bal(@u, USD/2) >= 0")
+	require.Empty(t, errs)
+	r, err = CheckSystem(context.Background(), scripts, props, Options{Solver: smt.Solver{}})
+	require.NoError(t, err)
+	require.Equal(t, "advance=counterexample", statuses(r)["inv deep_users_non_negative"])
+	require.Len(t, strings.Split(r.Invariants[0].Preserved[3].Vars.Strs["id"], ":"), 2)
 }
 
 func TestSystemRejects(t *testing.T) {
@@ -168,29 +239,59 @@ func TestSystemRejects(t *testing.T) {
 	}
 }
 
+// arbitrary are var values no candidate list holds: the proofs must cover
+// them through the candidate of their class.
+var arbitrary = []string{"zed", "users:zed", "users:yan", "users:a:b", "users:zed:card", "treasury", "world", "fees", "a:b:c:d", "not an account", "users:", ":x"}
+
+// expandOver expands a declared formula over the accounts of one concrete
+// run, so that a forall is checked on every account that exists in it.
+func expandOver(t *testing.T, f prop.Expr, p *encode.Problem, accounts map[string]struct{}) prop.Expr {
+	t.Helper()
+	bound := prop.BindVars(f, func(name string) bool {
+		_, ok := p.StrVar(name)
+		return ok
+	})
+	expanded, _, errs := prop.Expand(bound, sortedSet(accounts))
+	require.Empty(t, errs)
+	return expanded
+}
+
 // randomWalk runs random sequences of the scripts on the vm from the
-// all-zero ledger, with random values for their number vars (negative ones
-// included), and requires every proved invariant to hold in every state
-// reached, and every valid step property on every run: the guard against an
-// unsound proof.
+// all-zero ledger, and requires every proved invariant to hold in every
+// state reached, and every valid step property on every run: the guard
+// against an unsound proof. The number vars take random values, negative
+// ones included; the account and string vars take their candidate values and
+// arbitrary ones, and each forall is checked on every account of the run.
 func randomWalk(t *testing.T, ctx context.Context, scripts []Script, r *SystemReport) {
 	t.Helper()
 	rng := rand.New(rand.NewSource(1))
 	for walk := 0; walk < 50; walk++ {
 		state := map[encode.Key]*big.Int{}
+		accounts := map[string]struct{}{}
+		for _, a := range r.Accounts {
+			accounts[a] = struct{}{}
+		}
 		for step := 0; step < 40; step++ {
 			i := rng.Intn(len(scripts))
-			var names []string
-			for _, v := range scripts[i].Vars {
-				names = append(names, v.Name)
+			p := r.Problems[i]
+			_, vars := randomInputs(rng, nil, p)
+			for _, v := range p.StrVars {
+				if rng.Intn(2) == 0 {
+					value := arbitrary[rng.Intn(len(arbitrary))]
+					if v.Type != typecheck.TypeAccount || funds.ValidateAccount(value) {
+						vars.Strs[v.Name] = value
+					}
+				}
 			}
-			_, vars := randomInputs(rng, nil, names)
 			out, err := encode.Replay(ctx, scripts[i].Instrs, encode.VMVars(scripts[i].Vars, vars), state, nil, nil)
 			require.NoError(t, err)
+			for k := range out.After {
+				accounts[k.Account] = struct{}{}
+			}
 			for _, st := range r.Steps {
 				for _, res := range st.Results {
 					if res.Script == scripts[i].Name && res.Status == Valid {
-						require.True(t, prop.Eval(st.Expanded, lookup(state, vars, out), out.Success),
+						require.True(t, holds(expandOver(t, st.Property.Formula, p, accounts), state, vars, out),
 							"step %s fails on %s at walk %d step %d, vars %v", st.Property.Name, scripts[i].Name, walk, step, vars)
 					}
 				}
@@ -207,8 +308,8 @@ func randomWalk(t *testing.T, ctx context.Context, scripts []Script, r *SystemRe
 			state = next
 			for _, inv := range r.Invariants {
 				if inv.Proved() {
-					require.True(t, prop.Eval(inv.Expanded, stateLookup(beforeState(state)), true),
-						"inv %s is violated after %s at walk %d step %d: %v", inv.Property.Name, scripts[i].Name, walk, step, state)
+					require.True(t, prop.Eval(expandOver(t, inv.Property.Formula, p, accounts), stateLookup(beforeState(state)), true),
+						"inv %s is violated after %s at walk %d step %d, vars %v: %v", inv.Property.Name, scripts[i].Name, walk, step, vars, state)
 				}
 			}
 		}

@@ -1,1 +1,8 @@
-unsupported: account variable $dest is not supported yet
+conserves: valid
+needs_funds: counterexample
+needs_funds_unless_world: valid
+dest_credited: counterexample
+dest_credited_when_distinct: valid
+others_untouched: valid
+treasury_untouched: counterexample
+strangers_do_not_trade: counterexample

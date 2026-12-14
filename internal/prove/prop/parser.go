@@ -324,10 +324,16 @@ func (p *parserState) parsePrimary() Expr {
 	case tokAccount:
 		return p.parseAccountCmp(t)
 	case tokVar:
-		p.advance()
 		if len(t.text) == 1 {
 			p.fail(t.rng, "expected a variable name after '$'")
 		}
+		// `$src == @world` compares accounts; `$n == 3` and `$a == $b` are
+		// read as integers, and BindVars turns the latter into an account
+		// comparison when both are account variables
+		if op := p.peek(); (op.kind == tokEq || op.kind == tokNe) && p.i+2 < len(p.toks) && p.toks[p.i+2].kind == tokAccount {
+			return p.parseAccountCmp(t)
+		}
+		p.advance()
 		return &AtomExpr{Range: t.rng, Atom: Atom{Kind: Var, Var: t.text[1:]}}
 	case tokString:
 		p.fail(t.rng, "strings are not supported in properties")
@@ -368,11 +374,11 @@ func (p *parserState) parseName(t token) Expr {
 	case "delta":
 		p.advance()
 		p.expect(tokLParen, "'('")
-		acc := p.expect(tokAccount, "an account")
+		acc := p.expectAccount()
 		p.expect(tokComma, "','")
 		asset := p.expect(tokAsset, "an asset")
 		end := p.expect(tokRParen, "')'")
-		return &Delta{Range: span(t.rng, end.rng), Account: acc.text[1:], Asset: asset.text}
+		return &Delta{Range: span(t.rng, end.rng), Account: acc, Asset: asset.text}
 	case "min", "max":
 		return p.parseMinMax(t)
 	}
@@ -390,10 +396,10 @@ func (p *parserState) parseAtomCall(kind AtomKind) Expr {
 	name := p.advance()
 	p.expect(tokLParen, "'('")
 	atom := Atom{Kind: kind}
-	atom.Account = p.expect(tokAccount, "an account").text[1:]
+	atom.Account = p.expectAccount()
 	p.expect(tokComma, "','")
 	if kind == Moved {
-		atom.Account2 = p.expect(tokAccount, "an account").text[1:]
+		atom.Account2 = p.expectAccount()
 		p.expect(tokComma, "','")
 	}
 	atom.Asset = p.expect(tokAsset, "an asset").text
@@ -449,7 +455,29 @@ func (p *parserState) parseForall(kw token) Expr {
 	return &Forall{Range: span(kw.rng, body.GetRange()), Var: v.text[1:], Pattern: pattern, Body: body}
 }
 
-// parseAccountCmp parses `@a == @b` or `@a != @b`.
+// expectAccount parses an account: `@name`, or `$name` for an account
+// variable of the script.
+func (p *parserState) expectAccount() string {
+	t := p.cur()
+	if t.kind == tokVar {
+		if len(t.text) == 1 {
+			p.fail(t.rng, "expected a variable name after '$'")
+		}
+		p.advance()
+		return t.text
+	}
+	return p.expect(tokAccount, "an account").text[1:]
+}
+
+func accountOf(t token) string {
+	if t.kind == tokVar {
+		return t.text
+	}
+	return t.text[1:]
+}
+
+// parseAccountCmp parses `@a == @b` or `@a != @b`; a side may be an account
+// variable.
 func (p *parserState) parseAccountCmp(l token) Expr {
 	p.advance()
 	op := p.cur()
@@ -457,6 +485,7 @@ func (p *parserState) parseAccountCmp(l token) Expr {
 		p.fail(op.rng, "an account can only be compared with == or != to another account, found "+found(op))
 	}
 	p.advance()
-	r := p.expect(tokAccount, "an account")
-	return &AccountCmp{Range: span(l.rng, r.rng), L: l.text[1:], R: r.text[1:], Eq: op.kind == tokEq}
+	end := p.cur().rng
+	r := p.expectAccount()
+	return &AccountCmp{Range: span(l.rng, end), L: accountOf(l), R: r, Eq: op.kind == tokEq}
 }

@@ -17,9 +17,10 @@ import (
 )
 
 type ProveSystemArgs struct {
-	Solver  string
-	Timeout time.Duration
-	EmitSMT string
+	Solver          string
+	Timeout         time.Duration
+	EmitSMT         string
+	MaxAlternatives int
 }
 
 func proveSystem(specPath string, scriptPaths []string, opts ProveSystemArgs) error {
@@ -56,7 +57,7 @@ func proveSystem(specPath string, scriptPaths []string, opts ProveSystemArgs) er
 		return err
 	}
 
-	report, err := prove.CheckSystem(context.Background(), scripts, props, prove.Options{Solver: solver})
+	report, err := prove.CheckSystem(context.Background(), scripts, props, prove.Options{Solver: solver, MaxAlternatives: opts.MaxAlternatives})
 	if err != nil {
 		var unsupported encode.UnsupportedError
 		var propErr prove.PropertyError
@@ -152,6 +153,7 @@ an unsupported script, a missing solver, or the prover disagrees with the vm.
 
 	cmd.Flags().StringVar(&opts.Solver, "solver", "z3", "SMT-LIB2 solver executable: z3, cvc5, or a path")
 	cmd.Flags().DurationVar(&opts.Timeout, "timeout", 10*time.Second, "Solver time limit per check")
+	cmd.Flags().IntVar(&opts.MaxAlternatives, "max-alternatives", encode.DefaultMaxAlternatives, "Most candidate values of an account or string variable; a script that needs more is unsupported")
 	cmd.Flags().StringVar(&opts.EmitSMT, "emit-smt", "", "Write each check's SMT-LIB2 problem to this directory")
 	return &cmd
 }

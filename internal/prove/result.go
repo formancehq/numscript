@@ -50,14 +50,16 @@ type Result struct {
 	Declared prop.Expr
 	Status   Status
 	Duration time.Duration
-	// SMT is the complete problem the solver was given.
-	SMT string
-	Err error
+	// SMT is the complete problem the solver was given, and Problem the
+	// script's model it is about.
+	SMT     string
+	Problem *encode.Problem
+	Err     error
 
 	// Set on Counterexample and ToolBug: the initial balances and the value
 	// of each script variable (by name, without the '$').
 	Before map[encode.Key]*big.Int
-	Vars   map[string]*big.Int
+	Vars   encode.VarValues
 	Model  encode.Outcome
 	Replay encode.Outcome
 	// Diffs lists model/VM disagreements (ToolBug).

@@ -64,7 +64,7 @@ func checkFixed(t *testing.T, instrs []ir.Instr, before map[Key]*big.Int) Outcom
 	t.Helper()
 	p, err := Encode(instrs, nil, nil, nil)
 	require.NoError(t, err)
-	model := p.OutcomeFromBalances(before, nil)
+	model := p.OutcomeFromBalances(before, VarValues{})
 	replay, err := Replay(context.Background(), instrs, nil, before, p.Keys, p.MoveKeys)
 	require.NoError(t, err)
 	require.Empty(t, Compare(model, replay), "model vs vm")

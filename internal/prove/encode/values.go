@@ -7,12 +7,6 @@ import (
 	"github.com/formancehq/numscript/internal/prove/smt"
 )
 
-// strVal is a str register: a constant known at encode time, or not.
-type strVal struct {
-	known bool
-	s     string
-}
-
 // linForm is a portion register as an exact rational linear form over Int
 // terms: sum of coef*term plus konst. It is what keeps portions in QF_LIA.
 type linTerm struct {
@@ -156,4 +150,7 @@ type regVal struct {
 	t smt.Term // int or bool
 	s strVal
 	p *linForm
+	// eqWhen lists the assignments under which a str_eq result is true.
+	eqWhen  []assign
+	isStrEq bool
 }

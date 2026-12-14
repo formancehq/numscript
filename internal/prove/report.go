@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/big"
+	"slices"
 	"sort"
 	"strings"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/formancehq/numscript/internal/interpreter"
 	"github.com/formancehq/numscript/internal/prove/encode"
 	"github.com/formancehq/numscript/internal/prove/prop"
+	"github.com/formancehq/numscript/internal/typecheck"
 )
 
 func yesNo(b *bool) string {
@@ -25,11 +27,35 @@ func yesNo(b *bool) string {
 }
 
 func (r *Report) touched() string {
-	accounts := make([]string, len(r.Problem.Accounts))
-	for i, a := range r.Problem.Accounts {
-		accounts[i] = "@" + a
+	return touchedAccounts(r.Problem.Accounts, r.Problem) + " in " + strings.Join(r.Problem.Assets, ", ")
+}
+
+// touchedAccounts lists the accounts by name, leaving out the made-up ones
+// that stand for the accounts nobody names: the variables that can reach
+// those are listed instead.
+func touchedAccounts(accounts []string, problems ...*encode.Problem) string {
+	var parts []string
+	for _, a := range accounts {
+		fresh := false
+		for _, p := range problems {
+			fresh = fresh || p.IsFresh(a)
+		}
+		if !fresh {
+			parts = append(parts, "@"+a)
+		}
 	}
-	return strings.Join(accounts, ", ") + " in " + strings.Join(r.Problem.Assets, ", ")
+	var vars []string
+	for _, p := range problems {
+		for _, v := range p.StrVars {
+			if len(v.Candidates) > 1 && !slices.Contains(vars, "$"+v.Name) {
+				vars = append(vars, "$"+v.Name)
+			}
+		}
+	}
+	if len(vars) != 0 {
+		parts = append(parts, "any account through "+strings.Join(vars, ", "))
+	}
+	return strings.Join(parts, ", ")
 }
 
 func statusIcon(s Status) string {
@@ -70,7 +96,7 @@ func (r *Report) Pretty(title string) string {
 			if res.Before != nil {
 				fmt.Fprintln(w, "  initial balances:")
 				fmt.Fprint(w, indent(balanceRows(res.Before).PrettyPrint(), "    "))
-				writeVars(w, res.Vars)
+				writeVars(w, res)
 				fmt.Fprintf(w, "  outcome: %s\n", r.outcomeLine(res.Model))
 				fmt.Fprintln(w, "  atoms:")
 				for _, av := range res.AtomValues() {
@@ -120,24 +146,61 @@ func outcomeLine(p *encode.Problem, o encode.Outcome) string {
 	return fmt.Sprintf("fails: %s", o.FailKind)
 }
 
-// writeVars prints the value of each script variable, by name.
-func writeVars(w *strings.Builder, vars map[string]*big.Int) {
-	if len(vars) == 0 {
+// writeVars prints the value of each script variable, by name: a number, an
+// account, or a string.
+func writeVars(w *strings.Builder, res Result) {
+	vars := res.Vars
+	if len(vars.Ints)+len(vars.Strs) == 0 {
 		return
 	}
-	fmt.Fprintln(w, "  variables:")
-	for _, name := range sortedVarNames(vars) {
-		fmt.Fprintf(w, "    $%s = %s\n", name, vars[name])
+	names := make([]string, 0, len(vars.Ints)+len(vars.Strs))
+	for n := range vars.Ints {
+		names = append(names, n)
 	}
-}
-
-func sortedVarNames(vars map[string]*big.Int) []string {
-	names := make([]string, 0, len(vars))
-	for n := range vars {
+	for n := range vars.Strs {
 		names = append(names, n)
 	}
 	sort.Strings(names)
-	return names
+	fmt.Fprintln(w, "  variables:")
+	fresh := false
+	for _, name := range names {
+		if n, ok := vars.Ints[name]; ok {
+			fmt.Fprintf(w, "    $%s = %s\n", name, n)
+			continue
+		}
+		value := vars.Strs[name]
+		isAccount := false
+		if res.Problem != nil {
+			if v, ok := res.Problem.StrVar(name); ok {
+				isAccount = v.Type == typecheck.TypeAccount
+			}
+			fresh = fresh || res.Problem.IsFresh(value)
+		}
+		if isAccount {
+			fmt.Fprintf(w, "    $%s = @%s\n", name, value)
+		} else {
+			fmt.Fprintf(w, "    $%s = %q\n", name, value)
+		}
+	}
+	if fresh {
+		fmt.Fprintln(w, "    (a `fresh` name stands for any name that no script and no property spells out)")
+	}
+}
+
+// jsonVars renders the var values: numbers for number vars, strings for
+// account and string vars.
+func jsonVars(vars encode.VarValues) map[string]any {
+	if len(vars.Ints)+len(vars.Strs) == 0 {
+		return nil
+	}
+	out := map[string]any{}
+	for n, v := range vars.Ints {
+		out[n] = v
+	}
+	for n, v := range vars.Strs {
+		out[n] = v
+	}
+	return out
 }
 
 func indent(s, prefix string) string {
@@ -196,7 +259,7 @@ type jsonResult struct {
 
 type jsonCounterexample struct {
 	Balances interpreter.Balances `json:"balances"`
-	Vars     map[string]*big.Int  `json:"vars,omitempty"`
+	Vars     map[string]any       `json:"vars,omitempty"`
 	Outcome  string               `json:"outcome"`
 	Failure  *jsonFailure         `json:"failure,omitempty"`
 	Atoms    map[string]string    `json:"atoms"`
@@ -230,7 +293,7 @@ func (r *Report) JSON(title string) ([]byte, error) {
 			jr.Error = res.Err.Error()
 		}
 		if res.Before != nil {
-			ce := &jsonCounterexample{Balances: balanceRows(res.Before), Vars: res.Vars, Outcome: "success", Atoms: map[string]string{}, Diffs: res.Diffs}
+			ce := &jsonCounterexample{Balances: balanceRows(res.Before), Vars: jsonVars(res.Vars), Outcome: "success", Atoms: map[string]string{}, Diffs: res.Diffs}
 			if !res.Model.Success {
 				ce.Outcome = "fails"
 				ce.Failure = &jsonFailure{Kind: res.Model.FailKind.String(), Instruction: res.Model.FailIndex}

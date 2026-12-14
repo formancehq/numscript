@@ -55,7 +55,7 @@ func dumpTo(sb *strings.Builder, e Expr) {
 	case *AtomExpr:
 		sb.WriteString(e.Atom.String())
 	case *Delta:
-		fmt.Fprintf(sb, "delta(@%s, %s)", e.Account, e.Asset)
+		fmt.Fprintf(sb, "delta(%s, %s)", AccountText(e.Account), e.Asset)
 	case *Forall:
 		fmt.Fprintf(sb, "forall @%s in %s: ", e.Var, e.Pattern)
 		dumpTo(sb, e.Body)
@@ -64,7 +64,7 @@ func dumpTo(sb *strings.Builder, e Expr) {
 		if !e.Eq {
 			op = "!="
 		}
-		fmt.Fprintf(sb, "@%s %s @%s", e.L, op, e.R)
+		fmt.Fprintf(sb, "%s %s %s", AccountText(e.L), op, AccountText(e.R))
 	case *MinMax:
 		if e.IsMax {
 			sb.WriteString("max(")

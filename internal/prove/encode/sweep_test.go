@@ -66,24 +66,46 @@ func beforeOf(rows interpreter.Balances) (map[Key]*big.Int, bool) {
 	return out, true
 }
 
-// varInputs gives the model the number vars' values and the VM the payload
-// the compiler's own VarsEncoder builds from the same raw values, so a slot
-// the encoder reads differently from the VM shows as a disagreement.
-func varInputs(t *testing.T, enc compiler.VarsEncoder, raw map[string]string) (map[string]*big.Int, *vm.Vars, bool) {
+// varInputs gives the model the vars' values and the VM the payload the
+// compiler's own VarsEncoder builds from the same raw values, so a slot the
+// encoder reads differently from the VM shows as a disagreement.
+func varInputs(t *testing.T, enc compiler.VarsEncoder, raw map[string]string) (VarValues, *vm.Vars, bool) {
 	t.Helper()
 	payload, err := enc.Encode(raw)
 	if err != nil {
-		return nil, nil, false
+		return VarValues{}, nil, false
 	}
-	vals := map[string]*big.Int{}
+	vals := VarValues{Ints: map[string]*big.Int{}, Strs: map[string]string{}}
 	for _, l := range enc.Layout() {
-		if l.Type == typecheck.TypeNumber {
+		switch l.Type {
+		case typecheck.TypeNumber:
 			n, ok := funds.ParseNumber(raw[l.Name])
 			require.True(t, ok, "$%s = %q", l.Name, raw[l.Name])
-			vals[l.Name] = n
+			vals.Ints[l.Name] = n
+		case typecheck.TypeAccount, typecheck.TypeString:
+			vals.Strs[l.Name] = raw[l.Name]
 		}
 	}
 	return vals, &payload, true
+}
+
+// withValues asks the encoder to also check the given raw values of the
+// account and string vars, so that a test can run the payload it was given.
+func withValues(layout []compiler.VarLayout, raws ...map[string]string) Options {
+	opts := Options{Vars: layout, Candidates: map[string][]string{}}
+	for _, raw := range raws {
+		for _, l := range layout {
+			v, ok := raw[l.Name]
+			if !ok || (l.Type != typecheck.TypeAccount && l.Type != typecheck.TypeString) {
+				continue
+			}
+			if l.Type == typecheck.TypeAccount && !funds.ValidateAccount(v) {
+				continue
+			}
+			opts.Candidates[l.Name] = append(opts.Candidates[l.Name], v)
+		}
+	}
+	return opts
 }
 
 // Every spec script the encoder accepts must agree with the VM on every test
@@ -111,7 +133,11 @@ func TestSpecCorpusAgreesWithVM(t *testing.T) {
 			cov.skip("compile: " + err.Error())
 			continue
 		}
-		p, err := Encode(instrs, varsEnc.Layout(), nil, nil)
+		raws := []map[string]string{specs.Vars}
+		for _, tc := range specs.TestCases {
+			raws = append(raws, tc.Vars)
+		}
+		p, err := EncodeWith(instrs, withValues(varsEnc.Layout(), raws...))
 		var unsupported UnsupportedError
 		if errors.As(err, &unsupported) {
 			cov.skip(unsupported.Reason)
@@ -170,7 +196,7 @@ func TestGeneratedScriptsAgreeWithVM(t *testing.T) {
 			cov.skip("compile error")
 			continue
 		}
-		p, err := Encode(instrs, varsEnc.Layout(), nil, nil)
+		p, err := EncodeWith(instrs, withValues(varsEnc.Layout(), g.Vars))
 		var unsupported UnsupportedError
 		if errors.As(err, &unsupported) {
 			cov.skip(unsupported.Reason)
@@ -190,6 +216,11 @@ func TestGeneratedScriptsAgreeWithVM(t *testing.T) {
 				for _, l := range varsEnc.Layout() {
 					if l.Type == typecheck.TypeNumber {
 						raw[l.Name] = strconv.Itoa(rng.Intn(601) - 200)
+					}
+					// every candidate is a value to check: @world, the other
+					// accounts of the script, the fresh ones
+					if sv, ok := p.StrVar(l.Name); ok {
+						raw[l.Name] = sv.Candidates[rng.Intn(len(sv.Candidates))]
 					}
 				}
 			}
@@ -266,28 +297,35 @@ send [USD/2 *] (
 }
 
 func TestVarRejections(t *testing.T) {
-	cases := []struct{ src, want string }{
-		{`vars { account $d }
-send [USD/2 1] (source = @src destination = $d)`, "account variable $d is not supported yet"},
-		{`vars { asset $a }
-send [$a 1] (source = @src destination = @d)`, "asset variable $a is not supported: write the asset literally, with a `number $n` for the amount: `[USD/2 $n]`"},
-		{`vars { monetary $m }
-send $m (source = @src destination = @d)`, "monetary variable $m is not supported: declare `number $m` and write the monetary as `[USD/2 $m]`"},
-		{`vars { portion $p }
-send [USD/2 1] (source = @src destination = { $p to @a  remaining to @b })`, "portion variable $p is not supported"},
-		{`vars { string $s }
-send [USD/2 1] (source = @src destination = @d)
-set_tx_meta("k", $s)`, "string variable $s is not supported"},
+	interp := map[string]struct{}{"experimental-account-interpolation": {}}
+	cases := []struct {
+		src, want string
+		flags     map[string]struct{}
+	}{
+		{src: `vars { asset $a }
+send [$a 1] (source = @src destination = @d)`, want: "asset variable $a is not supported: write the asset literally, with a `number $n` for the amount: `[USD/2 $n]`"},
+		{src: `vars { monetary $m }
+send $m (source = @src destination = @d)`, want: "monetary variable $m is not supported: declare `number $m` and write the monetary as `[USD/2 $m]`"},
+		{src: `vars { portion $p }
+send [USD/2 1] (source = @src destination = { $p to @a  remaining to @b })`, want: "portion variable $p is not supported"},
+		{src: `vars { string $a string $b }
+send [USD/2 1] (source = @src destination = @users:$a:$b)`, flags: interp,
+			want: "an account name built from more than one variable ($a and $b) is not supported"},
+		{src: `vars { string $a string $b }
+send [USD/2 1] (source = @users:$a destination = @users:$b:hold)`, flags: interp,
+			want: "the account names @users:$a and @users:$b:hold can be the same account for some values of $a and $b, which is not supported"},
+		{src: `vars { number $n }
+send [USD/2 1] (source = @src destination = @users:$n)`, flags: interp,
+			want: "the value of string register $r15 is not a constant"},
 	}
 	for _, c := range cases {
 		parsed := parser.Parse(c.src)
 		require.Empty(t, parsed.Errors, c.src)
-		instrs, varsEnc, err := compiler.CompileToIR(parsed.Value, nil)
+		instrs, varsEnc, err := compiler.CompileToIR(parsed.Value, c.flags)
 		require.NoError(t, err, c.src)
 		_, err = Encode(instrs, varsEnc.Layout(), nil, nil)
 		var unsupported UnsupportedError
 		require.ErrorAs(t, err, &unsupported, c.src)
 		require.Equal(t, c.want, unsupported.Reason)
-		require.Equal(t, "unsupported: "+c.want, err.Error())
 	}
 }

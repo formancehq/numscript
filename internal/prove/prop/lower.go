@@ -9,13 +9,20 @@ import (
 // Lower builds the Bool term of a typechecked formula. resolve gives the Int
 // term of an atom; success is the Bool term of the run outcome.
 func Lower(e Expr, resolve func(Atom) smt.Term, success smt.Term) smt.Term {
-	l := lowerer{resolve: resolve, success: success}
+	return LowerWith(e, resolve, nil, success)
+}
+
+// LowerWith is Lower for a formula that compares account variables: sameAccount
+// gives the Bool term of two accounts being the same one.
+func LowerWith(e Expr, resolve func(Atom) smt.Term, sameAccount func(l, r string) smt.Term, success smt.Term) smt.Term {
+	l := lowerer{resolve: resolve, sameAccount: sameAccount, success: success}
 	return l.lower(e)
 }
 
 type lowerer struct {
-	resolve func(Atom) smt.Term
-	success smt.Term
+	resolve     func(Atom) smt.Term
+	sameAccount func(l, r string) smt.Term
+	success     smt.Term
 }
 
 func (l lowerer) lower(e Expr) smt.Term {
@@ -30,6 +37,15 @@ func (l lowerer) lower(e Expr) smt.Term {
 		return smt.Not(l.success)
 	case *AtomExpr:
 		return l.resolve(e.Atom)
+	case *AccountCmp:
+		if l.sameAccount == nil {
+			panic("prop.Lower: an account comparison that Expand did not fold")
+		}
+		same := l.sameAccount(e.L, e.R)
+		if e.Eq {
+			return same
+		}
+		return smt.Not(same)
 	case *Delta:
 		after := l.resolve(Atom{Kind: After, Account: e.Account, Asset: e.Asset})
 		before := l.resolve(Atom{Kind: Before, Account: e.Account, Asset: e.Asset})

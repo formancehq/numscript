@@ -1,0 +1,3 @@
+// false: $id may not be an account name at all (empty, "a b", ...)
+prop succeeds: $n >= 0 => success
+prop mints_n: success => delta(@world, USD/2) == -$n

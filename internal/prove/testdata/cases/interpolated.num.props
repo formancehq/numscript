@@ -1,0 +1,8 @@
+prop shop_never_loses: delta(@shop, USD/2) >= 0
+prop one_segment_users_only_pay: forall @u in @users:*: delta(@u, USD/2) <= 0
+prop alice_pays_at_most_n: success => sent(@users:alice, USD/2) <= $n
+// false: $id may be "vip:pool"
+prop pool_untouched: delta(@users:vip:pool, USD/2) == 0
+// an $id of several segments debits an account outside @users:*, so the
+// forall says nothing about it: only the named instance is refuted
+prop no_deep_account_pays: success => sent(@users:vip:pool, USD/2) == 0

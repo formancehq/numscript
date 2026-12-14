@@ -1,8 +1,11 @@
 vars {
+  account $src
   account $dest
+  number $n
 }
 
-send [USD/2 100] (
-  source = @src
+// each account var is any account: @world, the same account twice, ...
+send [USD/2 $n] (
+  source = $src
   destination = $dest
 )

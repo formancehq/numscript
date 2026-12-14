@@ -24,12 +24,8 @@ func scriptMark(r ScriptResult) string {
 // Pretty renders the human report of a system.
 func (r *SystemReport) Pretty() string {
 	w := &strings.Builder{}
-	accounts := make([]string, len(r.Accounts))
-	for i, a := range r.Accounts {
-		accounts[i] = "@" + a
-	}
 	fmt.Fprintf(w, "system of %d scripts: %s\n", len(r.Scripts), strings.Join(r.Scripts, ", "))
-	fmt.Fprintf(w, "accounts: %s in %s\n", strings.Join(accounts, ", "), strings.Join(r.Assets, ", "))
+	fmt.Fprintf(w, "accounts: %s in %s\n", touchedAccounts(r.Accounts, r.Problems...), strings.Join(r.Assets, ", "))
 	fmt.Fprintln(w, "assumption: these scripts are the only transactions, run in any order from the all-zero ledger")
 
 	width := 0
@@ -90,7 +86,7 @@ func (r *SystemReport) Pretty() string {
 			}
 			fmt.Fprintln(w, "  state before the run (it satisfies every invariant, but may be unreachable):")
 			fmt.Fprint(w, indent(balanceRows(p.Before).PrettyPrint(), "    "))
-			writeVars(w, p.Vars)
+			writeVars(w, p.Result)
 			fmt.Fprintf(w, "  outcome: %s\n", p.Outcome)
 			fmt.Fprintln(w, "  balances the invariant reads, before -> after:")
 			for _, a := range prop.Atoms(inv.Expanded) {
@@ -116,7 +112,7 @@ func (r *SystemReport) Pretty() string {
 			}
 			fmt.Fprintln(w, "  state before the run (it satisfies every invariant):")
 			fmt.Fprint(w, indent(balanceRows(res.Before).PrettyPrint(), "    "))
-			writeVars(w, res.Vars)
+			writeVars(w, res.Result)
 			fmt.Fprintf(w, "  outcome: %s\n", res.Outcome)
 			fmt.Fprintln(w, "  atoms:")
 			for _, av := range res.AtomValues() {

@@ -1,0 +1,5 @@
+shop_never_loses: valid
+one_segment_users_only_pay: valid
+alice_pays_at_most_n: valid
+pool_untouched: counterexample
+no_deep_account_pays: counterexample

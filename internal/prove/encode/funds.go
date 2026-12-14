@@ -9,7 +9,7 @@ import (
 )
 
 func (e *encoder) pull(pos int, in ir.PullAccount) error {
-	account, err := e.str(pos, in.Account)
+	accts, err := e.operand(pos, in.Account)
 	if err != nil {
 		return err
 	}
@@ -31,7 +31,6 @@ func (e *encoder) pull(pos int, in ir.PullAccount) error {
 		return nil
 	}
 
-	k := Key{account, asset}
 	e.comment(pos)
 	var out smt.Term
 	switch overdraft {
@@ -39,7 +38,7 @@ func (e *encoder) pull(pos int, in ir.PullAccount) error {
 		// unbounded: the balance is never read
 		out = smt.Max0(cap)
 	default:
-		bal := e.balanceOf(e.cur, k)
+		bal := e.readBalance(accts, asset)
 		available := e.def(fmt.Sprintf("available@%d", pos), smt.Max0(smt.Add(bal, smt.Max0(overdraft))))
 		if cap == nil {
 			out = available
@@ -47,11 +46,17 @@ func (e *encoder) pull(pos int, in ir.PullAccount) error {
 			out = smt.Ite(smt.Lt(cap, available), smt.Max0(cap), available)
 		}
 	}
-	e.touch(k)
+	for _, a := range accts {
+		e.touch(Key{a.name, asset})
+	}
 	e.setInt(pos, in.Dest, out)
 	out = e.cur.regs[in.Dest].t
-	e.cur.slots[pos] = &slot{pos: pos, account: account, amount: out}
-	e.cur.bal[k] = e.def(fmt.Sprintf("bal(%s)@%d", k, pos), smt.Sub(e.balanceOf(e.cur, k), out))
+	e.cur.slots[pos] = &slot{pos: pos, accts: accts, amount: out}
+	for _, a := range accts {
+		k := Key{a.name, asset}
+		bal := e.balanceOf(e.cur, k)
+		e.cur.bal[k] = e.def(fmt.Sprintf("bal(%s)@%d", k, pos), smt.Ite(a.g, smt.Sub(bal, out), bal))
+	}
 	return nil
 }
 
@@ -60,14 +65,15 @@ func (e *encoder) send(pos int, in ir.SendToAccount) error {
 	if err != nil {
 		return err
 	}
-	var dest *string
+	var dests []acct
 	if in.Account != nil {
-		d, err := e.str(pos, *in.Account)
+		dests, err = e.operand(pos, *in.Account)
 		if err != nil {
 			return err
 		}
-		dest = &d
-		e.touch(Key{d, asset})
+		for _, d := range dests {
+			e.touch(Key{d.name, asset})
+		}
 	}
 	rem, err := e.optTerm(pos, in.Cap)
 	if err != nil {
@@ -93,17 +99,28 @@ func (e *encoder) send(pos int, in ir.SendToAccount) error {
 			rem = e.def(fmt.Sprintf("rem#%d@%d", sl.pos, pos), smt.Sub(rem, take))
 			sl.amount = e.def(fmt.Sprintf("slot#%d@%d", sl.pos, pos), smt.Sub(sl.amount, take))
 		}
-		src := Key{sl.account, asset}
-		if dest == nil {
-			refundAdd[src] = smt.Add(orZero(refundAdd[src]), take)
-			continue
+		// the take leaves whichever account the slot was pulled from
+		for _, a := range sl.accts {
+			src := Key{a.name, asset}
+			part := smt.Ite(a.g, take, zero)
+			if in.Account == nil {
+				refundAdd[src] = smt.Add(orZero(refundAdd[src]), part)
+				continue
+			}
+			e.touch(src)
+			sentAdd[src] = smt.Add(orZero(sentAdd[src]), part)
+			for _, d := range dests {
+				if !compatible(a, d) {
+					continue
+				}
+				m := MoveKey{a.name, d.name, asset}
+				e.moves[m] = struct{}{}
+				movedAdd[m] = smt.Add(orZero(movedAdd[m]), smt.Ite(smt.And(a.g, d.g), take, zero))
+			}
 		}
-		e.touch(src)
-		sentAdd[src] = smt.Add(orZero(sentAdd[src]), take)
-		m := MoveKey{sl.account, *dest, asset}
-		e.moves[m] = struct{}{}
-		movedAdd[m] = smt.Add(orZero(movedAdd[m]), take)
-		received = smt.Add(received, take)
+		if in.Account != nil {
+			received = smt.Add(received, take)
+		}
 	}
 
 	rset := map[Key]struct{}{}
@@ -127,16 +144,17 @@ func (e *encoder) send(pos int, in ir.SendToAccount) error {
 	for _, m := range sortedMoveKeys(mset) {
 		e.cur.moved[m] = e.def(fmt.Sprintf("moved(%s)@%d", m, pos), smt.Add(orZero(e.cur.moved[m]), movedAdd[m]))
 	}
-	if dest != nil {
-		dk := Key{*dest, asset}
-		e.cur.recv[dk] = e.def(fmt.Sprintf("received(%s)@%d", dk, pos), smt.Add(orZero(e.cur.recv[dk]), received))
-		e.cur.bal[dk] = e.def(fmt.Sprintf("bal(%s)@%d", dk, pos), smt.Add(e.balanceOf(e.cur, dk), received))
+	for _, d := range dests {
+		dk := Key{d.name, asset}
+		got := smt.Ite(d.g, received, zero)
+		e.cur.recv[dk] = e.def(fmt.Sprintf("received(%s)@%d", dk, pos), smt.Add(orZero(e.cur.recv[dk]), got))
+		e.cur.bal[dk] = e.def(fmt.Sprintf("bal(%s)@%d", dk, pos), smt.Add(e.balanceOf(e.cur, dk), got))
 	}
 	return nil
 }
 
 func (e *encoder) save(pos int, in ir.Save) error {
-	account, err := e.str(pos, in.Account)
+	accts, err := e.operand(pos, in.Account)
 	if err != nil {
 		return err
 	}
@@ -148,20 +166,24 @@ func (e *encoder) save(pos int, in ir.Save) error {
 	if err != nil {
 		return err
 	}
-	k := Key{account, asset}
 	e.comment(pos)
-	bal := e.balanceOf(e.cur, k)
-	e.touch(k)
-	if amount == nil {
-		e.cur.bal[k] = e.def(fmt.Sprintf("bal(%s)@%d", k, pos), smt.Min(bal, smt.Int64(0)))
-	} else {
-		e.cur.bal[k] = e.def(fmt.Sprintf("bal(%s)@%d", k, pos), smt.Max0(smt.Sub(bal, amount)))
+	for _, a := range accts {
+		k := Key{a.name, asset}
+		bal := e.balanceOf(e.cur, k)
+		e.touch(k)
+		var saved smt.Term
+		if amount == nil {
+			saved = smt.Min(bal, smt.Int64(0))
+		} else {
+			saved = smt.Max0(smt.Sub(bal, amount))
+		}
+		e.cur.bal[k] = e.def(fmt.Sprintf("bal(%s)@%d", k, pos), smt.Ite(a.g, saved, bal))
 	}
 	return nil
 }
 
 func (e *encoder) fetchBalance(pos int, in ir.FetchBalance) error {
-	account, err := e.str(pos, in.Account)
+	accts, err := e.operand(pos, in.Account)
 	if err != nil {
 		return err
 	}
@@ -169,9 +191,10 @@ func (e *encoder) fetchBalance(pos int, in ir.FetchBalance) error {
 	if err != nil {
 		return err
 	}
-	k := Key{account, asset}
-	e.touch(k)
-	e.setInt(pos, in.Dest, e.balanceOf(e.cur, k))
+	for _, a := range accts {
+		e.touch(Key{a.name, asset})
+	}
+	e.setInt(pos, in.Dest, e.readBalance(accts, asset))
 	return nil
 }
 
@@ -209,8 +232,10 @@ func (e *encoder) markEnd(pos int, in ir.MarkEnd) error {
 		if smt.IsFalse(repay) {
 			continue
 		}
-		k := Key{sl.account, asset}
-		e.cur.bal[k] = e.def(fmt.Sprintf("bal(%s)@%d", k, pos), smt.Add(e.balanceOf(e.cur, k), smt.Ite(repay, sl.amount, smt.Int64(0))))
+		for _, a := range sl.accts {
+			k := Key{a.name, asset}
+			e.cur.bal[k] = e.def(fmt.Sprintf("bal(%s)@%d", k, pos), smt.Add(e.balanceOf(e.cur, k), smt.Ite(smt.And(repay, a.g), sl.amount, smt.Int64(0))))
+		}
 		sl.amount = e.def(fmt.Sprintf("slot#%d@%d", sl.pos, pos), smt.Ite(repay, smt.Int64(0), sl.amount))
 	}
 	return nil

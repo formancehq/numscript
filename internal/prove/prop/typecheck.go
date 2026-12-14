@@ -8,12 +8,13 @@ import (
 )
 
 // Known is the set of accounts (bare names) and assets a script references,
-// and the number variables it declares (names without the '$'). A nil map
-// disables that check.
+// and the number and account variables it declares (names without the '$').
+// A nil map disables that check.
 type Known struct {
-	Accounts map[string]struct{}
-	Assets   map[string]struct{}
-	Vars     map[string]struct{}
+	Accounts    map[string]struct{}
+	Assets      map[string]struct{}
+	Vars        map[string]struct{}
+	AccountVars map[string]struct{}
 }
 
 type sort_ int
@@ -119,6 +120,11 @@ func (c *checker) infer(e Expr) sort_ {
 		}
 		return sortInt
 	case *AccountCmp:
+		for _, account := range []string{e.L, e.R} {
+			if _, ok := IsVarAccount(account); ok {
+				c.checkAccount(e, account)
+			}
+		}
 		return sortBool
 	case *Forall:
 		c.err(e, "internal: forall must be expanded before typechecking")
@@ -128,6 +134,20 @@ func (c *checker) infer(e Expr) sort_ {
 }
 
 func (c *checker) checkAccount(e Expr, account string) {
+	if v, ok := IsVarAccount(account); ok {
+		if c.known.AccountVars == nil {
+			return
+		}
+		if _, ok := c.known.AccountVars[v]; ok {
+			return
+		}
+		names := make([]string, 0, len(c.known.AccountVars))
+		for a := range c.known.AccountVars {
+			names = append(names, "$"+a)
+		}
+		c.err(e, fmt.Sprintf("$%s is not an account variable of the script (known: %s)", v, knownList(names)))
+		return
+	}
 	if c.known.Accounts == nil {
 		return
 	}

@@ -1,0 +1,13 @@
+#![feature("experimental-account-interpolation")]
+
+vars {
+  string $id
+  account $dst
+  number $n
+}
+
+// $dst may be the very account @users:$id names
+send [USD/2 $n] (
+  source = @users:$id
+  destination = $dst
+)

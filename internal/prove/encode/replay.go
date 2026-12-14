@@ -40,7 +40,7 @@ func newOutcome() Outcome {
 
 // OutcomeFromValues reads a solver model: the before inputs, the var
 // values and the outcome.
-func (p *Problem) OutcomeFromValues(vals map[string]smt.Value) (map[Key]*big.Int, map[string]*big.Int, Outcome, error) {
+func (p *Problem) OutcomeFromValues(vals map[string]smt.Value) (map[Key]*big.Int, VarValues, Outcome, error) {
 	get := func(name string) (smt.Value, error) {
 		v, ok := vals[name]
 		if !ok {
@@ -52,17 +52,27 @@ func (p *Problem) OutcomeFromValues(vals map[string]smt.Value) (map[Key]*big.Int
 	for _, k := range p.Keys {
 		v, err := get(BeforeName(k))
 		if err != nil {
-			return nil, nil, Outcome{}, err
+			return nil, VarValues{}, Outcome{}, err
 		}
 		before[k] = v.Int
 	}
-	vars := map[string]*big.Int{}
+	vars := VarValues{Ints: map[string]*big.Int{}, Strs: map[string]string{}}
 	for _, d := range p.VarDecls {
 		v, err := get(VarName(d.Name))
 		if err != nil {
-			return nil, nil, Outcome{}, err
+			return nil, VarValues{}, Outcome{}, err
 		}
-		vars[d.Name] = v.Int
+		vars.Ints[d.Name] = v.Int
+	}
+	for _, d := range p.StrVars {
+		v, err := get(VarName(d.Name))
+		if err != nil {
+			return nil, VarValues{}, Outcome{}, err
+		}
+		if !v.Int.IsInt64() || v.Int.Sign() < 0 || v.Int.Int64() >= int64(len(d.Candidates)) {
+			return nil, VarValues{}, Outcome{}, fmt.Errorf("encode: the model gives $%s the candidate number %s, out of %d", d.Name, v.Int, len(d.Candidates))
+		}
+		vars.Strs[d.Name] = d.Candidates[v.Int.Int64()]
 	}
 	return before, vars, p.outcome(func(t smt.Term) (smt.Value, error) {
 		if n, ok := smt.SymbolName(t); ok {
@@ -80,7 +90,7 @@ func (p *Problem) OutcomeFromValues(vals map[string]smt.Value) (map[Key]*big.Int
 
 // OutcomeFromBalances evaluates the model under concrete initial balances
 // and var values, without a solver.
-func (p *Problem) OutcomeFromBalances(before map[Key]*big.Int, vars map[string]*big.Int) Outcome {
+func (p *Problem) OutcomeFromBalances(before map[Key]*big.Int, vars VarValues) Outcome {
 	ev := p.Evaluator(before, vars)
 	return p.outcome(ev.Eval)
 }

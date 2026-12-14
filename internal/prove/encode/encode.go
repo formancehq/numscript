@@ -6,7 +6,6 @@ import (
 	"math/big"
 
 	"github.com/formancehq/numscript/internal/compiler"
-	"github.com/formancehq/numscript/internal/funds"
 	"github.com/formancehq/numscript/internal/ir"
 	"github.com/formancehq/numscript/internal/prove/smt"
 	"github.com/formancehq/numscript/internal/vm"
@@ -25,17 +24,54 @@ type encoder struct {
 	// the variable each ints pool slot holds.
 	vars    []compiler.VarLayout
 	intVars map[uint16]string
+	// strVars are the account and string variables, in declaration order;
+	// strSlots gives the one each strings pool slot holds.
+	strVars   []*strVar
+	strSlots  map[uint16]int
+	maxAlts   int
+	freshSegs map[string]struct{}
 
 	pending map[ir.Label][]*state
 	fails   []FailSite
 	cur     *state
 }
 
-// Encode models instrs, whose variables are declared by vars (IRVars names
-// them for IR input). extraKeys and extraMoves are pairs a property names
-// that the program may never touch; they get a free before input and zero
-// movements.
+// DefaultMaxAlternatives bounds the candidate values of a string variable
+// and the alternatives of a string register.
+const DefaultMaxAlternatives = 256
+
+// Options are what the encoding of a program depends on besides the program.
+type Options struct {
+	// Vars declares the program's variables (IRVars names them for IR input).
+	Vars []compiler.VarLayout
+	// ExtraKeys and ExtraMoves are pairs a property names that the program
+	// may never touch; they get a free before input and zero movements.
+	ExtraKeys  []Key
+	ExtraMoves []MoveKey
+	// Accounts are the account names spelled out outside the program: by the
+	// properties and by the other scripts of a system. Patterns are the
+	// forall patterns of the properties, in segments, "*" for a wildcard.
+	// Both only matter to a program with account or string variables, whose
+	// candidate values they shape.
+	Accounts []string
+	Patterns [][]string
+	// Candidates adds concrete values to check for an account or string
+	// variable, by name without the '$'. More candidates never weaken a
+	// verdict; the differential tests use them to run given payloads.
+	Candidates map[string][]string
+	// MaxAlternatives overrides DefaultMaxAlternatives when positive.
+	MaxAlternatives int
+}
+
+// Encode models instrs, whose variables are declared by vars, with the
+// default options.
 func Encode(instrs []ir.Instr, vars []compiler.VarLayout, extraKeys []Key, extraMoves []MoveKey) (*Problem, error) {
+	return EncodeWith(instrs, Options{Vars: vars, ExtraKeys: extraKeys, ExtraMoves: extraMoves})
+}
+
+// EncodeWith models instrs.
+func EncodeWith(instrs []ir.Instr, opts Options) (*Problem, error) {
+	vars, extraKeys, extraMoves := opts.Vars, opts.ExtraKeys, opts.ExtraMoves
 	if err := ir.Typecheck(instrs); err != nil {
 		return nil, err
 	}
@@ -59,12 +95,25 @@ func Encode(instrs []ir.Instr, vars []compiler.VarLayout, extraKeys []Key, extra
 		assets:   map[string]struct{}{},
 		pending:  map[ir.Label][]*state{},
 		cur:      newState(),
+		maxAlts:  opts.MaxAlternatives,
+	}
+	if e.maxAlts <= 0 {
+		e.maxAlts = DefaultMaxAlternatives
 	}
 	if err := e.checkVars(vars); err != nil {
 		return nil, err
 	}
 	if err := e.prescan(); err != nil {
 		return nil, err
+	}
+	if len(e.strVars) != 0 {
+		uses, err := e.scanStrings()
+		if err != nil {
+			return nil, err
+		}
+		if err := e.buildCandidates(uses, opts); err != nil {
+			return nil, err
+		}
 	}
 	for pos, in := range instrs {
 		if lm, ok := in.(ir.LabelMarker); ok {
@@ -145,10 +194,6 @@ func (e *encoder) prescan() error {
 			}
 		case ir.SetCurrentAsset:
 			asset, assetKnown = consts[in.Asset]
-		case ir.LoadVar:
-			if _, isInt := in.Typ.(ir.VarInt); !isInt {
-				reason = "string variables are not supported"
-			}
 		case ir.MetaVar, ir.MetaMonetary:
 			reason = "metadata reads are not supported"
 		case ir.AssertValidColor:
@@ -244,10 +289,14 @@ func (e *encoder) str(pos int, r ir.Reg) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !v.s.known {
+	s, ok := v.s.constant()
+	if !ok {
+		if v.s.known {
+			return "", e.unsupported(pos, fmt.Sprintf("the value of string register $r%d depends on a variable", r))
+		}
 		return "", e.unsupported(pos, fmt.Sprintf("the value of string register $r%d is not a constant", r))
 	}
-	return v.s.s, nil
+	return s, nil
 }
 
 func (e *encoder) portion(pos int, r ir.Reg) (*linForm, error) {
@@ -262,10 +311,11 @@ func (e *encoder) portion(pos int, r ir.Reg) (*linForm, error) {
 }
 
 func (e *encoder) currentAsset(pos int) (string, error) {
-	if !e.cur.asset.known {
+	s, ok := e.cur.asset.constant()
+	if !ok {
 		return "", e.unsupported(pos, "the current asset is not a constant")
 	}
-	return e.cur.asset.s, nil
+	return s, nil
 }
 
 func (e *encoder) setInt(pos int, dest ir.Reg, t smt.Term) {
@@ -273,7 +323,11 @@ func (e *encoder) setInt(pos int, dest ir.Reg, t smt.Term) {
 }
 
 func (e *encoder) setStr(dest ir.Reg, s string, known bool) {
-	e.cur.regs[dest] = regVal{s: strVal{known: known, s: s}}
+	if !known {
+		e.cur.regs[dest] = regVal{}
+		return
+	}
+	e.cur.regs[dest] = regVal{s: constStr(s)}
 }
 
 // fail records a site that aborts the run when cond holds. A path on which
@@ -305,20 +359,44 @@ func (e *encoder) failIfQueued(pos int) {
 	e.fail(pos, QueuedFunds, smt.Or(queued...))
 }
 
-func (e *encoder) branch(pos int, cond smt.Term, target ir.Label) {
+// branch jumps to target when cond holds. It returns the state that takes
+// the jump and the one that falls through, nil for a side that cannot run.
+func (e *encoder) branch(pos int, cond smt.Term, target ir.Label) (taken, through *state) {
 	switch {
 	case smt.IsTrue(cond):
+		taken = e.cur
 		e.pending[target] = append(e.pending[target], e.cur)
 		e.cur = deadState()
+		return taken, nil
 	case smt.IsFalse(cond):
+		return nil, e.cur
 	default:
-		taken := e.cur.clone()
+		taken = e.cur.clone()
 		taken.reach = e.def(fmt.Sprintf("reach@%d.t", pos), smt.And(e.cur.reach, cond))
 		taken.alive = e.def(fmt.Sprintf("alive@%d.t", pos), smt.And(e.cur.alive, cond))
 		e.pending[target] = append(e.pending[target], taken)
 		e.cur.reach = e.def(fmt.Sprintf("reach@%d.f", pos), smt.And(e.cur.reach, smt.Not(cond)))
 		e.cur.alive = e.def(fmt.Sprintf("alive@%d.f", pos), smt.And(e.cur.alive, smt.Not(cond)))
+		return taken, e.cur
 	}
+}
+
+// branchOn is a conditional jump on register r.
+func (e *encoder) branchOn(pos int, r ir.Reg, target ir.Label, whenTrue bool) error {
+	v, err := e.reg(pos, r)
+	if err != nil {
+		return err
+	}
+	if v.t == nil {
+		return fmt.Errorf("encode: instruction %d: register $r%d is not an int or bool", pos, r)
+	}
+	cond := v.t
+	if !whenTrue {
+		cond = smt.Not(cond)
+	}
+	taken, through := e.branch(pos, cond, target)
+	e.narrow(taken, through, v, whenTrue)
+	return nil
 }
 
 func (e *encoder) step(pos int, in ir.Instr) error {
@@ -336,17 +414,9 @@ func (e *encoder) step(pos int, in ir.Instr) error {
 	case ir.UnaryOp:
 		return e.unary(pos, in)
 	case ir.JmpIfTrue:
-		c, err := e.term(pos, in.Cond)
-		if err != nil {
-			return err
-		}
-		e.branch(pos, c, in.Target)
+		return e.branchOn(pos, in.Cond, in.Target, true)
 	case ir.JmpIfFalse:
-		c, err := e.term(pos, in.Cond)
-		if err != nil {
-			return err
-		}
-		e.branch(pos, smt.Not(c), in.Target)
+		return e.branchOn(pos, in.Cond, in.Target, false)
 	case ir.Jmp:
 		e.branch(pos, smt.Bool(true), in.Target)
 	case ir.SetCurrentAsset:
@@ -422,13 +492,7 @@ func (e *encoder) step(pos int, in ir.Instr) error {
 			e.fail(pos, AssetMismatch, smt.Bool(true))
 		}
 	case ir.AssertValidAccount:
-		a, err := e.str(pos, in.Account)
-		if err != nil {
-			return err
-		}
-		if !funds.ValidateAccount(a) {
-			e.fail(pos, InvalidAccount, smt.Bool(true))
-		}
+		return e.assertValidAccount(pos, in)
 	case ir.SetTxMeta, ir.SetAccountMeta:
 	default:
 		return e.unsupported(pos, "not modeled")
@@ -506,26 +570,10 @@ func (e *encoder) binary(pos int, in ir.BinaryOp) error {
 		e.cur.regs[in.Dest] = regVal{p: linOfInt(num).scale(new(big.Rat).SetFrac(big.NewInt(1), d))}
 
 	case ir.OpAddString:
-		l, lerr := e.reg(pos, in.Left)
-		r, rerr := e.reg(pos, in.Right)
-		if lerr != nil {
-			return lerr
-		}
-		if rerr != nil {
-			return rerr
-		}
-		e.setStr(in.Dest, l.s.s+r.s.s, l.s.known && r.s.known)
+		return e.addString(pos, in)
 
 	case ir.OpStrEq:
-		l, err := e.str(pos, in.Left)
-		if err != nil {
-			return err
-		}
-		r, err := e.str(pos, in.Right)
-		if err != nil {
-			return err
-		}
-		e.cur.regs[in.Dest] = regVal{t: smt.Bool(l == r)}
+		return e.strEq(pos, in)
 
 	case ir.OpMonetaryToString:
 		asset, err := e.reg(pos, in.Left)
@@ -537,7 +585,12 @@ func (e *encoder) binary(pos int, in ir.BinaryOp) error {
 			return err
 		}
 		n, ok := smt.AsInt(amount)
-		e.setStr(in.Dest, asset.s.s+" "+n.String(), asset.s.known && ok)
+		a, aok := asset.s.constant()
+		if ok && aok {
+			e.setStr(in.Dest, a+" "+n.String(), true)
+		} else {
+			e.setStr(in.Dest, "", false)
+		}
 
 	default:
 		return e.unsupported(pos, "not modeled")
@@ -647,6 +700,11 @@ func (e *encoder) finish(extraKeys []Key, extraMoves []MoveKey) *Problem {
 		Moved:     map[MoveKey]smt.Term{},
 		FailSites: e.fails,
 		VarDecls:  e.vars,
+		fresh:     e.freshSegs,
+	}
+	for _, v := range e.strVars {
+		p.StrVars = append(p.StrVars, StrVar{Name: v.name, Type: v.typ, Candidates: v.cands})
+		p.strLayout = append(p.strLayout, compiler.VarLayout{Name: v.name, Type: v.typ, Strs: []uint16{v.slot}})
 	}
 	p.Fails = e.sc.DefineAlways("fails", smt.Or(flags...))
 	p.Success = e.sc.DefineAlways("success", smt.Not(p.Fails))

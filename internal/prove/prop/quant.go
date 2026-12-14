@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/formancehq/numscript/internal/parser"
 )
 
 // Pattern is the domain of a forall: every account (`accounts`), or the
@@ -151,12 +153,109 @@ func checkNoForall(e Expr, top bool, errs *[]Error) {
 // subst replaces the bound account v by a, and folds account comparisons.
 // With v == "" it only folds.
 func subst(e Expr, v, a string) Expr {
-	name := func(n string) string {
+	return rename(e, func(n string) string {
 		if v != "" && n == v {
 			return a
 		}
 		return n
+	})
+}
+
+// BindAccounts replaces each account variable by its value (a bare account
+// name), which lets the account comparisons fold: the formula on one
+// concrete run.
+func BindAccounts(e Expr, values map[string]string) Expr {
+	return rename(e, func(n string) string {
+		if v, ok := IsVarAccount(n); ok {
+			if value, ok := values[v]; ok {
+				return value
+			}
+		}
+		return n
+	})
+}
+
+// BindVars resolves what the parser cannot know: `$a == $b` between two
+// account variables compares accounts, not integers.
+func BindVars(e Expr, isAccount func(name string) bool) Expr {
+	switch e := e.(type) {
+	case *Unary:
+		return &Unary{Range: e.Range, Op: e.Op, X: BindVars(e.X, isAccount)}
+	case *Binary:
+		if e.Op == Eq || e.Op == Ne {
+			l, lok := e.L.(*AtomExpr)
+			r, rok := e.R.(*AtomExpr)
+			if lok && rok && l.Atom.Kind == Var && r.Atom.Kind == Var && isAccount(l.Atom.Var) && isAccount(r.Atom.Var) {
+				return &AccountCmp{Range: e.Range, L: "$" + l.Atom.Var, R: "$" + r.Atom.Var, Eq: e.Op == Eq}
+			}
+		}
+		return &Binary{Range: e.Range, Op: e.Op, L: BindVars(e.L, isAccount), R: BindVars(e.R, isAccount)}
+	case *MinMax:
+		args := make([]Expr, len(e.Args))
+		for i, x := range e.Args {
+			args[i] = BindVars(x, isAccount)
+		}
+		return &MinMax{Range: e.Range, IsMax: e.IsMax, Args: args}
+	case *Forall:
+		return &Forall{Range: e.Range, Var: e.Var, Pattern: e.Pattern, Body: BindVars(e.Body, isAccount)}
 	}
+	return e
+}
+
+// Names lists what a formula spells out: its account names (the bound
+// account of a forall and account variables excluded) and the pattern of its
+// forall, if any.
+func Names(e Expr) (accounts []string, patterns []Pattern) {
+	set := map[string]struct{}{}
+	var walk func(e Expr, bound string)
+	walk = func(e Expr, bound string) {
+		add := func(n string) {
+			if _, isVar := IsVarAccount(n); !isVar && n != bound && n != "" {
+				set[n] = struct{}{}
+			}
+		}
+		switch e := e.(type) {
+		case *AtomExpr:
+			if e.Atom.Kind != Var {
+				add(e.Atom.Account)
+				add(e.Atom.Account2)
+			}
+		case *Delta:
+			add(e.Account)
+		case *AccountCmp:
+			add(e.L)
+			add(e.R)
+		case *Unary:
+			walk(e.X, bound)
+		case *Binary:
+			walk(e.L, bound)
+			walk(e.R, bound)
+		case *MinMax:
+			for _, a := range e.Args {
+				walk(a, bound)
+			}
+		case *Forall:
+			if e.Pattern.hasWildcard() {
+				if !e.Pattern.All {
+					patterns = append(patterns, e.Pattern)
+				}
+			} else {
+				add(e.Pattern.String()[1:])
+			}
+			walk(e.Body, e.Var)
+		}
+	}
+	walk(e, "")
+	for n := range set {
+		accounts = append(accounts, n)
+	}
+	sort.Strings(accounts)
+	return accounts, patterns
+}
+
+// rename maps every account of a formula and folds the comparisons of two
+// account names.
+func rename(e Expr, name func(string) string) Expr {
 	switch e := e.(type) {
 	case *AtomExpr:
 		atom := e.Atom
@@ -168,16 +267,21 @@ func subst(e Expr, v, a string) Expr {
 	case *Delta:
 		return &Delta{Range: e.Range, Account: name(e.Account), Asset: e.Asset}
 	case *AccountCmp:
-		same := name(e.L) == name(e.R)
-		return &BoolLit{Range: e.Range, Value: same == e.Eq}
+		l, r := name(e.L), name(e.R)
+		_, lvar := IsVarAccount(l)
+		_, rvar := IsVarAccount(r)
+		if (lvar || rvar) && l != r {
+			return &AccountCmp{Range: e.Range, L: l, R: r, Eq: e.Eq}
+		}
+		return &BoolLit{Range: e.Range, Value: (l == r) == e.Eq}
 	case *Unary:
-		return &Unary{Range: e.Range, Op: e.Op, X: subst(e.X, v, a)}
+		return &Unary{Range: e.Range, Op: e.Op, X: rename(e.X, name)}
 	case *Binary:
-		return &Binary{Range: e.Range, Op: e.Op, L: subst(e.L, v, a), R: subst(e.R, v, a)}
+		return &Binary{Range: e.Range, Op: e.Op, L: rename(e.L, name), R: rename(e.R, name)}
 	case *MinMax:
 		args := make([]Expr, len(e.Args))
 		for i, x := range e.Args {
-			args[i] = subst(x, v, a)
+			args[i] = rename(x, name)
 		}
 		return &MinMax{Range: e.Range, IsMax: e.IsMax, Args: args}
 	}
@@ -191,18 +295,29 @@ func subst(e Expr, v, a string) Expr {
 func CheckKind(pr Property, e Expr) []Error {
 	kind := pr.Kind
 	var errs []Error
+	varAllowed := func(rng parser.Range, v string) bool {
+		switch {
+		case kind == KindInv:
+			errs = append(errs, Error{Range: rng, Msg: fmt.Sprintf("an invariant is about one ledger state, which has no variables: it cannot name $%s", v)})
+			return false
+		case kind == KindStep && pr.Script == "":
+			errs = append(errs, Error{Range: rng, Msg: fmt.Sprintf("this step is about every script: to name $%s, scope it to one script with 'step %s on <script>: ...'", v, pr.Name)})
+			return false
+		}
+		return true
+	}
 	var walk func(Expr)
 	walk = func(e Expr) {
 		switch e := e.(type) {
 		case *AtomExpr:
 			if e.Atom.Kind == Var {
-				switch {
-				case kind == KindInv:
-					errs = append(errs, Error{Range: e.Range, Msg: fmt.Sprintf("an invariant is about one ledger state, which has no variables: it cannot name $%s", e.Atom.Var)})
-				case kind == KindStep && pr.Script == "":
-					errs = append(errs, Error{Range: e.Range, Msg: fmt.Sprintf("this step is about every script: to name $%s, scope it to one script with 'step %s on <script>: ...'", e.Atom.Var, pr.Name)})
-				}
+				varAllowed(e.Range, e.Atom.Var)
 				return
+			}
+			for _, account := range []string{e.Atom.Account, e.Atom.Account2} {
+				if v, ok := IsVarAccount(account); ok && !varAllowed(e.Range, v) {
+					return
+				}
 			}
 			if kind == KindInv && e.Atom.Kind != Bal {
 				errs = append(errs, Error{Range: e.Range, Msg: fmt.Sprintf("an invariant is about one ledger state: use bal(@%s, %s), not %s()", e.Atom.Account, e.Atom.Asset, e.Atom.Kind)})
@@ -210,7 +325,16 @@ func CheckKind(pr Property, e Expr) []Error {
 			if kind != KindInv && e.Atom.Kind == Bal {
 				errs = append(errs, Error{Range: e.Range, Msg: "bal() is for invariants (inv); about a run, use before() or after()"})
 			}
+		case *AccountCmp:
+			for _, account := range []string{e.L, e.R} {
+				if v, ok := IsVarAccount(account); ok && !varAllowed(e.Range, v) {
+					return
+				}
+			}
 		case *Delta:
+			if v, ok := IsVarAccount(e.Account); ok && !varAllowed(e.Range, v) {
+				return
+			}
 			if kind == KindInv {
 				errs = append(errs, Error{Range: e.Range, Msg: "an invariant is about one ledger state: delta() needs a run"})
 			}

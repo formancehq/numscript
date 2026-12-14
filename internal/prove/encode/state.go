@@ -11,9 +11,9 @@ import (
 // slot is a queued funding source: the pull that created it, its account, and
 // what is still queued (0 once consumed, rewound, or never pulled on this path).
 type slot struct {
-	pos     int
-	account string
-	amount  smt.Term
+	pos    int
+	accts  []acct
+	amount smt.Term
 }
 
 // frame is an open mark region: the guard under which each candidate
@@ -34,6 +34,9 @@ type state struct {
 	moved map[MoveKey]smt.Term
 	asset strVal
 	marks []frame
+	// excluded lists the choices of string variable values that cannot hold
+	// on this path.
+	excluded []assign
 }
 
 func newState() *state {
@@ -70,6 +73,7 @@ func (s *state) clone() *state {
 		moved: make(map[MoveKey]smt.Term, len(s.moved)),
 		asset: s.asset,
 	}
+	out.excluded = append(out.excluded, s.excluded...)
 	for k, v := range s.regs {
 		out.regs[k] = v
 	}
@@ -176,7 +180,7 @@ func (e *encoder) merge(pos int, edges []*state) (*state, error) {
 		case first.t == nil:
 			merged := first.s
 			for _, v := range vals[1:] {
-				if !v.s.known || !merged.known || v.s.s != merged.s {
+				if !v.s.equal(merged) {
 					if !v.s.known || !merged.known {
 						merged = strVal{}
 						continue
@@ -221,16 +225,16 @@ func (e *encoder) merge(pos int, edges []*state) (*state, error) {
 	sort.Ints(slotPos)
 	for _, p := range slotPos {
 		vals := make([]smt.Term, len(live))
-		var account string
+		var accts []acct
 		for i, s := range live {
 			if sl, ok := s.slots[p]; ok {
 				vals[i] = sl.amount
-				account = sl.account
+				accts = sl.accts
 			} else {
 				vals[i] = smt.Int64(0)
 			}
 		}
-		out.slots[p] = &slot{pos: p, account: account, amount: e.def(fmt.Sprintf("slot#%d@%d", p, pos), chain(vals, reach))}
+		out.slots[p] = &slot{pos: p, accts: accts, amount: e.def(fmt.Sprintf("slot#%d@%d", p, pos), chain(vals, reach))}
 	}
 
 	mergeKeyed := func(name string, get func(*state) map[Key]smt.Term, dst map[Key]smt.Term) {
@@ -265,9 +269,20 @@ func (e *encoder) merge(pos int, edges []*state) (*state, error) {
 		out.moved[m] = e.def(fmt.Sprintf("moved(%s)@%d", m, pos), chain(vals, reach))
 	}
 
+	// a choice is ruled out after the join when every path rules it out
+	for _, a := range live[0].excluded {
+		everywhere := true
+		for _, s := range live[1:] {
+			everywhere = everywhere && s.excludes(a)
+		}
+		if everywhere {
+			out.excluded = append(out.excluded, a)
+		}
+	}
+
 	out.asset = live[0].asset
 	for _, s := range live[1:] {
-		if s.asset != out.asset {
+		if !s.asset.equal(out.asset) {
 			if !s.asset.known || !out.asset.known {
 				out.asset = strVal{}
 				continue

@@ -7,11 +7,13 @@ package encode
 import (
 	"fmt"
 	"math/big"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/formancehq/numscript/internal/compiler"
 	"github.com/formancehq/numscript/internal/prove/smt"
+	"github.com/formancehq/numscript/internal/typecheck"
 	"github.com/formancehq/numscript/internal/vm"
 )
 
@@ -104,6 +106,49 @@ type Problem struct {
 	// VarDecls are the script's number variables, in declaration order. Each
 	// is a free Int input named VarName(name).
 	VarDecls []compiler.VarLayout
+	// StrVars are the script's account and string variables, in declaration
+	// order. Each is a free Int input named VarName(name), constrained to
+	// index Candidates.
+	StrVars []StrVar
+
+	fresh     map[string]struct{}
+	strLayout []compiler.VarLayout
+}
+
+// StrVar is an account or string variable and the values the model gives
+// it: one per class of values that the script, the properties and the VM
+// can tell apart.
+type StrVar struct {
+	Name       string
+	Type       typecheck.Type
+	Candidates []string
+}
+
+// StrVar finds an account or string variable by name.
+func (p *Problem) StrVar(name string) (StrVar, bool) {
+	for _, v := range p.StrVars {
+		if v.Name == name {
+			return v, true
+		}
+	}
+	return StrVar{}, false
+}
+
+// Choice is the condition under which an account or string variable holds
+// its candidate number i.
+func (p *Problem) Choice(name string, i int) smt.Term {
+	return smt.Eq(smt.Symbol(VarName(name), smt.SortInt), smt.Int64(int64(i)))
+}
+
+// IsFresh says whether a name was made up by the encoder to stand for every
+// account that no script and no property names in its class.
+func (p *Problem) IsFresh(name string) bool {
+	for _, seg := range strings.Split(name, ":") {
+		if _, ok := p.fresh[seg]; ok {
+			return true
+		}
+	}
+	return false
 }
 
 // VarNames lists the number variables' names (without '$'), in declaration
@@ -128,8 +173,12 @@ func (p *Problem) Var(name string) (smt.Term, bool) {
 }
 
 // VMVars is the vm.Vars payload giving each variable its value in values.
-func (p *Problem) VMVars(values map[string]*big.Int) *vm.Vars {
-	return VMVars(p.VarDecls, values)
+func (p *Problem) VMVars(values VarValues) *vm.Vars {
+	decls := append([]compiler.VarLayout(nil), p.VarDecls...)
+	for _, v := range p.strLayout {
+		decls = append(decls, v)
+	}
+	return VMVars(decls, values)
 }
 
 // Text is the complete SMT-LIB2 model: header, the before and var inputs,
@@ -142,6 +191,13 @@ func (p *Problem) Text() string {
 	}
 	for _, v := range p.VarDecls {
 		fmt.Fprintf(&sb, "(declare-const %s Int)\n", smt.Quote(VarName(v.Name)))
+	}
+	for _, v := range p.StrVars {
+		// the domain of the variable, not an assumption on it: each
+		// candidate stands for a class of values, and they cover all of them
+		name := smt.Quote(VarName(v.Name))
+		fmt.Fprintf(&sb, "(declare-const %s Int) ; $%s is one of %d candidates\n", name, v.Name, len(v.Candidates))
+		fmt.Fprintf(&sb, "(assert (and (<= 0 %s) (< %s %d)))\n", name, name, len(v.Candidates))
 	}
 	for _, line := range p.body.Lines() {
 		sb.WriteString(line)
@@ -157,6 +213,9 @@ func (p *Problem) InputNames() []string {
 		out = append(out, BeforeName(k))
 	}
 	for _, v := range p.VarDecls {
+		out = append(out, VarName(v.Name))
+	}
+	for _, v := range p.StrVars {
 		out = append(out, VarName(v.Name))
 	}
 	return out
@@ -182,7 +241,7 @@ func (p *Problem) OutputNames() []string {
 
 // Evaluator evaluates the model's terms under concrete initial balances and
 // var values (missing ones are 0).
-func (p *Problem) Evaluator(before map[Key]*big.Int, vars map[string]*big.Int) *smt.Evaluator {
+func (p *Problem) Evaluator(before map[Key]*big.Int, vars VarValues) *smt.Evaluator {
 	inputs := make(map[string]smt.Value, len(p.Keys)+len(p.VarDecls))
 	for _, k := range p.Keys {
 		v := before[k]
@@ -192,11 +251,18 @@ func (p *Problem) Evaluator(before map[Key]*big.Int, vars map[string]*big.Int) *
 		inputs[BeforeName(k)] = smt.IntValue(v)
 	}
 	for _, d := range p.VarDecls {
-		v := vars[d.Name]
+		v := vars.Ints[d.Name]
 		if v == nil {
 			v = new(big.Int)
 		}
 		inputs[VarName(d.Name)] = smt.IntValue(v)
+	}
+	for _, d := range p.StrVars {
+		i := slices.Index(d.Candidates, vars.Strs[d.Name])
+		if i < 0 {
+			panic(fmt.Sprintf("encode: %q is not a candidate value of $%s (candidates: %q)", vars.Strs[d.Name], d.Name, d.Candidates))
+		}
+		inputs[VarName(d.Name)] = smt.IntValue(big.NewInt(int64(i)))
 	}
 	return smt.NewEvaluator(p.body, inputs)
 }

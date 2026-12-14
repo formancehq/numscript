@@ -19,12 +19,13 @@ import (
 )
 
 type ProveArgs struct {
-	Props        []string
-	PropsPath    string
-	Solver       string
-	Timeout      time.Duration
-	EmitSMT      string
-	OutFormatOpt string
+	Props           []string
+	PropsPath       string
+	Solver          string
+	Timeout         time.Duration
+	EmitSMT         string
+	MaxAlternatives int
+	OutFormatOpt    string
 }
 
 // exitCodeError carries the exit code the prove command ends with.
@@ -127,7 +128,7 @@ func proveScript(scriptPath string, opts ProveArgs) error {
 		return err
 	}
 
-	report, err := prove.Check(context.Background(), script, props, prove.Options{Solver: solver})
+	report, err := prove.Check(context.Background(), script, props, prove.Options{Solver: solver, MaxAlternatives: opts.MaxAlternatives})
 	if err != nil {
 		var unsupported encode.UnsupportedError
 		var propErr prove.PropertyError
@@ -222,6 +223,7 @@ Needs an SMT-LIB2 solver on PATH: z3 (default) or cvc5 (--solver cvc5).
 	cmd.Flags().StringVar(&opts.PropsPath, "props", "", "Path of a properties file (default: '<script>.props')")
 	cmd.Flags().StringVar(&opts.Solver, "solver", "z3", "SMT-LIB2 solver executable: z3, cvc5, or a path")
 	cmd.Flags().DurationVar(&opts.Timeout, "timeout", 10*time.Second, "Solver time limit per property")
+	cmd.Flags().IntVar(&opts.MaxAlternatives, "max-alternatives", encode.DefaultMaxAlternatives, "Most candidate values of an account or string variable; a script that needs more is unsupported")
 	cmd.Flags().StringVar(&opts.EmitSMT, "emit-smt", "", "Write each property's SMT-LIB2 problem to this directory ('-' for stdout)")
 	cmd.Flags().StringVarP(&opts.OutFormatOpt, "output-format", "o", OutputFormatPretty, "Set the output format. Available options: pretty, json.")
 
