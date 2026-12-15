@@ -247,3 +247,21 @@ func TestVarPropertyErrors(t *testing.T) {
 	require.ErrorAs(t, err, &propErr)
 	require.Equal(t, "$m is not a number variable of the script (known: none)", propErr.Errors[0].Msg)
 }
+
+// A refutation outranks an unknown, in either order; a tool or solver
+// problem outranks both.
+func TestExitCodePrecedence(t *testing.T) {
+	report := func(statuses ...Status) *Report {
+		r := &Report{}
+		for _, s := range statuses {
+			r.Results = append(r.Results, Result{Status: s})
+		}
+		return r
+	}
+	require.Equal(t, 0, report(Valid, Valid).ExitCode())
+	require.Equal(t, 1, report(Counterexample, Unknown).ExitCode())
+	require.Equal(t, 1, report(Unknown, Counterexample).ExitCode())
+	require.Equal(t, 2, report(Valid, Unknown).ExitCode())
+	require.Equal(t, 3, report(Counterexample, SolverError, Unknown).ExitCode())
+	require.Equal(t, 3, report(ToolBug, Counterexample).ExitCode())
+}

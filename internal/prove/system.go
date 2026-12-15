@@ -117,32 +117,17 @@ func (r *SystemReport) InvariantsProved() bool {
 // solver problem.
 func (r *SystemReport) ExitCode() int {
 	code := 0
-	raise := func(c int) {
-		if c > code {
-			code = c
-		}
-	}
-	visit := func(res Result) {
-		switch res.Status {
-		case Counterexample:
-			raise(1)
-		case Unknown:
-			raise(2)
-		case ToolBug, SolverError:
-			raise(3)
-		}
-	}
 	for _, inv := range r.Invariants {
 		if !inv.BaseHolds {
-			raise(1)
+			code = worseExit(code, 1)
 		}
 		for _, p := range inv.Preserved {
-			visit(p.Result)
+			code = worseExit(code, p.Status.exitCode())
 		}
 	}
 	for _, st := range r.Steps {
 		for _, res := range st.Results {
-			visit(res.Result)
+			code = worseExit(code, res.Status.exitCode())
 		}
 	}
 	return code

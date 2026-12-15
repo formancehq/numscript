@@ -355,3 +355,37 @@ prop nobody_ends_negative: forall @x in accounts: success => after(@x, USD/2) >=
 	// @dest may start far below zero
 	require.Equal(t, Counterexample, r.Results[1].Status)
 }
+
+func TestSystemExitCodePrecedence(t *testing.T) {
+	res := func(s Status) ScriptResult { return ScriptResult{Result: Result{Status: s}} }
+	inv := func(base bool, statuses ...Status) InvariantReport {
+		r := InvariantReport{BaseHolds: base}
+		for _, s := range statuses {
+			r.Preserved = append(r.Preserved, res(s))
+		}
+		return r
+	}
+	step := func(statuses ...Status) StepReport {
+		var r StepReport
+		for _, s := range statuses {
+			r.Results = append(r.Results, res(s))
+		}
+		return r
+	}
+	cases := []struct {
+		r    SystemReport
+		want int
+	}{
+		{SystemReport{Invariants: []InvariantReport{inv(true, Valid)}}, 0},
+		{SystemReport{Invariants: []InvariantReport{inv(false, Unknown)}}, 1},
+		{SystemReport{Invariants: []InvariantReport{inv(true, Unknown, Counterexample)}}, 1},
+		{SystemReport{Invariants: []InvariantReport{inv(true, Counterexample, Unknown)}}, 1},
+		{SystemReport{Invariants: []InvariantReport{inv(true, Unknown)}, Steps: []StepReport{step(Counterexample)}}, 1},
+		{SystemReport{Invariants: []InvariantReport{inv(true, Counterexample)}, Steps: []StepReport{step(Unknown)}}, 1},
+		{SystemReport{Steps: []StepReport{step(Valid, Unknown)}}, 2},
+		{SystemReport{Invariants: []InvariantReport{inv(false)}, Steps: []StepReport{step(SolverError)}}, 3},
+	}
+	for i, c := range cases {
+		require.Equal(t, c.want, c.r.ExitCode(), "case %d", i)
+	}
+}

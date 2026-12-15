@@ -356,7 +356,7 @@ The header names the touched accounts and assets and answers two extra `check-sa
 | `tool-bug` | ! | the model and the VM disagree, or the property is true on the VM run: a bug in the prover, never a finding about the script | 3 |
 | `solver-error` | ! | the solver could not be run or rejected the problem | 3 |
 
-The exit code is the worst status over all properties. A `tool-bug` block prints "the prover's model does not match the vm; this is a bug in the prover, not in the script:" followed by each disagreement (`sent(@a,USD/2): model 30, vm 0`) or "the property holds on the vm run". Errors before any check (an unsupported script, an invalid property, no properties, a missing solver) go to stderr with exit 3.
+The exit code is the worst status over all properties, by precedence rather than by value: a tool or solver problem (3), then a counterexample (1), then an unknown (2), so a refutation is never reported as inconclusive. A `tool-bug` block prints "the prover's model does not match the vm; this is a bug in the prover, not in the script:" followed by each disagreement (`sent(@a,USD/2): model 30, vm 0`) or "the property holds on the vm run". Errors before any check (an unsupported script, an invalid property, no properties, a missing solver) go to stderr with exit 3.
 
 `-o json` renders the same report for machines (trimmed here to two results):
 

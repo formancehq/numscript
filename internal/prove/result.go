@@ -91,18 +91,39 @@ type Report struct {
 func (r *Report) ExitCode() int {
 	code := 0
 	for _, res := range r.Results {
-		switch res.Status {
-		case Counterexample:
-			if code < 1 {
-				code = 1
-			}
-		case Unknown:
-			if code < 2 {
-				code = 2
-			}
-		case ToolBug, SolverError:
-			code = 3
-		}
+		code = worseExit(code, res.Status.exitCode())
 	}
 	return code
+}
+
+func (s Status) exitCode() int {
+	switch s {
+	case Counterexample:
+		return 1
+	case Unknown:
+		return 2
+	case ToolBug, SolverError:
+		return 3
+	}
+	return 0
+}
+
+// worseExit picks by precedence, not by value: a refutation (1) outranks an
+// unknown (2).
+func worseExit(a, b int) int {
+	rank := func(c int) int {
+		switch c {
+		case 3:
+			return 3
+		case 1:
+			return 2
+		case 2:
+			return 1
+		}
+		return 0
+	}
+	if rank(b) > rank(a) {
+		return b
+	}
+	return a
 }
