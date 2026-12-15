@@ -1,0 +1,9 @@
+// the premise contradicts itself
+prop contradiction: before(@src, USD/2) > 100 and before(@src, USD/2) < 50 => success
+// @src is never credited, and the run can fail
+prop src_never_receives: received(@src, USD/2) > 0 => fails
+prop fails_when_short: before(@src, USD/2) < 100 => fails
+// some instances have a premise that can hold: not vacuous
+prop only_src_sends: forall @x in accounts: @x != @src => sent(@x, USD/2) == 0
+// every instance has a premise that cannot hold
+prop nobody_receives_twice: forall @x in accounts: received(@x, USD/2) > 100 => false

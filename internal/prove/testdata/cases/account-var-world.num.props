@@ -1,0 +1,3 @@
+// false, and only because $src may be @world: neither the script nor the
+// property names it, it is a candidate of every account var all the same
+prop needs_funds: success => before($src, USD/2) >= 100

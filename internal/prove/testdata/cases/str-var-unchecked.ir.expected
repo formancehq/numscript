@@ -1,0 +1,1 @@
+unsupported: string register $r4 can hold "", which is not an account name: assert_valid_account must check it first

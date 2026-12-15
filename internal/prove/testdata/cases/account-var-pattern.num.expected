@@ -1,0 +1,4 @@
+users_get_nothing: counterexample
+only_dest_gets_it: valid
+main_accounts_get_nothing: counterexample
+dest_credited: valid

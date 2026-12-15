@@ -1,0 +1,5 @@
+// IR input has no declarations: its str var may hold any string, and the
+// assert rejects the ones that are not account names
+prop always_succeeds: success
+prop world_pays: success => sent(@world, USD/2) == 100
+prop mints_unless_back_to_world: success => delta(@world, USD/2) == -100

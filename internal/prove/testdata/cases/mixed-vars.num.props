@@ -1,0 +1,4 @@
+// false: when $dst is @users:$id the money comes back
+prop dst_credited: success and $n > 0 => delta($dst, USD/2) == $n
+prop dst_never_loses: delta($dst, USD/2) >= 0
+prop world_never_pays: sent(@world, USD/2) == 0

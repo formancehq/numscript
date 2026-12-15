@@ -1,0 +1,3 @@
+always_succeeds: counterexample
+world_pays: valid
+mints_unless_back_to_world: counterexample

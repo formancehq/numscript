@@ -1,0 +1,9 @@
+vars {
+  number $n
+}
+
+// a deposit of any amount: a negative one fails
+send [USD/2 $n] (
+  source = @world
+  destination = @users:alice
+)

@@ -1,0 +1,6 @@
+// $n ranges over every integer: a negative one fails even from a funded source
+prop funded_succeeds: before(@src, USD/2) >= $n => success
+prop funded_and_non_negative_succeeds: before(@src, USD/2) >= $n and $n >= 0 => success
+prop moves_n: success => moved(@src, @dest, USD/2) == $n
+prop n_non_negative_on_success: success => $n >= 0
+prop src_debited: success => delta(@src, USD/2) == -$n

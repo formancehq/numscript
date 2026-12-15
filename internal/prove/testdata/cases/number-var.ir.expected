@@ -1,0 +1,2 @@
+sends_int0: valid
+always_succeeds: counterexample

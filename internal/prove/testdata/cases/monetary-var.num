@@ -1,0 +1,8 @@
+vars {
+  monetary $m
+}
+
+send $m (
+  source = @src
+  destination = @dest
+)

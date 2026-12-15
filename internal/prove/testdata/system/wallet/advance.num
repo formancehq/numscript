@@ -1,0 +1,5 @@
+// a cash advance: bob may go 20 below zero
+send [USD/2 20] (
+  source = @users:bob allowing overdraft up to [USD/2 20]
+  destination = @users:alice
+)

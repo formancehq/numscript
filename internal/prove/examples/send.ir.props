@@ -1,0 +1,5 @@
+prop conserves: delta(@src, USD/2) + delta(@dest, USD/2) == 0
+prop at_most_100: received(@dest, USD/2) <= 100
+// false: @src may hold less than 100, and then less is sent
+prop exactly_100: received(@dest, USD/2) == 100
+prop exactly_100_when_funded: before(@src, USD/2) >= 100 => received(@dest, USD/2) == 100

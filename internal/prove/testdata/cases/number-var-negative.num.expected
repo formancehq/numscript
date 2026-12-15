@@ -1,0 +1,2 @@
+always_succeeds: counterexample
+dest_never_loses: valid

@@ -1,0 +1,11 @@
+vars {
+  account $from
+  account $to
+  number $n
+}
+
+// a transfer between any two accounts: $from may be @world
+send [USD/2 $n] (
+  source = $from
+  destination = $to
+)

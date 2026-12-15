@@ -32,6 +32,8 @@ jobs:
     with:
       runner-profile: namespace-profile-linux-amd64-4vcpu
       enable-codecov: true
+      # inside the Nix shell, which provides z3
+      extra-test-targets: prove-tests
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 

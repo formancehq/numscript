@@ -112,3 +112,46 @@ func appendVar(strs []string, ints []big.Int, typ typecheck.Type, raw string) ([
 
 	return strs, ints, nil
 }
+
+// VarLayout is one declared variable and the vm.Vars slots Encode fills with
+// its value: Ints indexes IntsPool and Strs indexes StringsPool.
+type VarLayout struct {
+	Name string
+	Type typecheck.Type
+	Ints []uint16
+	Strs []uint16
+}
+
+// Layout lists the declared variables in declaration order, each with the
+// pool slots Encode writes, in the order appendVar appends them.
+func (e VarsEncoder) Layout() []VarLayout {
+	out := make([]VarLayout, 0, len(e.decls))
+	var nStr, nInt uint16
+	str := func() []uint16 { nStr++; return []uint16{nStr - 1} }
+	ints := func(n int) []uint16 {
+		var s []uint16
+		for range n {
+			s = append(s, nInt)
+			nInt++
+		}
+		return s
+	}
+	for _, d := range e.decls {
+		l := VarLayout{Name: d.name, Type: d.typ}
+		switch d.typ {
+		case typecheck.TypeNumber:
+			l.Ints = ints(1)
+		case typecheck.TypeString, typecheck.TypeAccount, typecheck.TypeAsset:
+			l.Strs = str()
+		case typecheck.TypePortion:
+			l.Ints = ints(2)
+		case typecheck.TypeMonetary:
+			l.Strs = str()
+			l.Ints = ints(1)
+		default:
+			panic("unexpected var type: " + d.typ)
+		}
+		out = append(out, l)
+	}
+	return out
+}

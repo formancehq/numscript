@@ -1,0 +1,2 @@
+prop always_succeeds: success
+prop dest_never_loses: delta(@dest, USD/2) >= 0

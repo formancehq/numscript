@@ -1,0 +1,10 @@
+#![feature("experimental-account-interpolation")]
+
+vars {
+  account $d
+}
+
+send [USD/2 100] (
+  source = @world
+  destination = @vault:$d
+)

@@ -1,0 +1,8 @@
+vars {
+  number $n
+}
+
+send [USD/2 $n] (
+  source = @src
+  destination = @dest
+)

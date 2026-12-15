@@ -1,0 +1,10 @@
+// false: $id ranges over every string, and "" does not make an account name
+prop always_succeeds: success
+prop world_pays: success => sent(@world, USD/2) == 100
+// false: $id may be "alice"
+prop alice_untouched: delta(@users:alice, USD/2) == 0
+// false: $id may hold a ':', so users:alice:savings is in reach of a deposit
+prop savings_untouched: delta(@users:alice:savings, USD/2) == 0
+// one-segment users each get all of it or nothing
+prop a_user_gets_all_or_nothing: forall @u in @users:*: received(@u, USD/2) == 0 or received(@u, USD/2) == 100
+prop nobody_else_pays: forall @x in accounts: @x != @world => sent(@x, USD/2) == 0

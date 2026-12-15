@@ -1,0 +1,16 @@
+  $asset = "USD/2"
+  set_current_asset($asset)
+  $src = "src"
+  $big = "big"
+  $small = "small"
+  $zero = 0
+  $cap = 100
+  $fifty = 50
+  $pulled = pull_account(account: $src, cap: $cap, overdraft: $zero)
+  $few = lt_int($pulled, $fifty)
+  jmp_if_true($few, #to_small)
+  send_to_account(account: $big)
+  jmp(#end)
+#to_small
+  send_to_account(account: $small)
+#end

@@ -1,0 +1,6 @@
+// false: the run fails when @src holds less than 100
+prop always: success
+prop commits_when_funded: before(@src, USD/2) >= 100 => success
+prop success_moves_100: success => moved(@src, @dest, USD/2) == 100
+// a failed run applies nothing
+prop failure_moves_nothing: fails => sent(@src, USD/2) == 0

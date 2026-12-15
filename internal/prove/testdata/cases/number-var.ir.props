@@ -1,0 +1,3 @@
+// IR input has no declarations: the var in ints slot 0 is $int0
+prop sends_int0: success => sent(@src, USD/2) == $int0
+prop always_succeeds: success

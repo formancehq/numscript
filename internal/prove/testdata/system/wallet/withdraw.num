@@ -1,0 +1,4 @@
+send [USD/2 50] (
+  source = @users:bob
+  destination = @world
+)

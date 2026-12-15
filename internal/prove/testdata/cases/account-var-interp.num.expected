@@ -1,0 +1,5 @@
+always_succeeds: valid
+world_pays: valid
+main_untouched: counterexample
+deep_untouched: counterexample
+a_vault_gets_all_or_nothing: valid

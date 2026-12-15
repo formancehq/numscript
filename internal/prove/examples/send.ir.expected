@@ -1,0 +1,4 @@
+conserves: valid
+at_most_100: valid
+exactly_100: counterexample
+exactly_100_when_funded: valid

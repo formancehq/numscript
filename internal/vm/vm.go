@@ -31,10 +31,11 @@ var (
 )
 
 // Not statically decidable: whether a send drains the queue depends on the
-// balances.
+// balances. Exported so that the prover can tell this failure from a malformed
+// program.
 var (
-	errSetAssetWithQueuedFunds = errors.New("set_current_asset with funds still queued")
-	errEndWithQueuedFunds      = errors.New("run ended with funds still queued")
+	ErrSetAssetWithQueuedFunds = errors.New("set_current_asset with funds still queued")
+	ErrEndWithQueuedFunds      = errors.New("run ended with funds still queued")
 )
 
 type Vm struct {
@@ -299,7 +300,7 @@ func Exec[S Store](
 			}
 			// funds queued under the previous asset would be posted under the new one
 			if runstate.HasQueuedFunds() {
-				return funds.ExecutionResult{}, InternalError{Err: errSetAssetWithQueuedFunds}
+				return funds.ExecutionResult{}, InternalError{Err: ErrSetAssetWithQueuedFunds}
 			}
 			currentAsset = stringsRegs[instr.A]
 			runstate.SetCurrentAsset(currentAsset)
@@ -639,7 +640,7 @@ func Exec[S Store](
 
 	// a debit that never became a posting
 	if runstate.HasQueuedFunds() {
-		return funds.ExecutionResult{}, InternalError{Err: errEndWithQueuedFunds}
+		return funds.ExecutionResult{}, InternalError{Err: ErrEndWithQueuedFunds}
 	}
 
 	postings := runstate.GetPostings()
