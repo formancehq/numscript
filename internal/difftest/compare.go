@@ -57,7 +57,7 @@ func CompareIdentical(aRes, bRes SideResult, aLabel, bLabel string) Verdict {
 	// the passes may lift a capacity bound of the b-side (fewer live registers, a
 	// shorter stream), never impose one: the compiler falls back to the plain
 	// stream when the optimized one hits a bound
-	if (bRes.RegisterOverflow || bRes.ProgramTooLarge) && aRes.CompileErr == "" {
+	if (bRes.RegisterOverflow || bRes.JumpOverflow) && aRes.CompileErr == "" {
 		return tolerated("capacity bound lifted by optimization")
 	}
 	for _, stage := range []struct {

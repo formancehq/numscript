@@ -4,10 +4,10 @@ import "testing"
 
 func TestCompareIdenticalToleratesOnlyLiftedCapacityBounds(t *testing.T) {
 	overflow := SideResult{CompileErr: "register bank overflow: ...", RegisterOverflow: true}
-	tooLarge := SideResult{CompileErr: "program too large: ...", ProgramTooLarge: true}
+	jumpOverflow := SideResult{CompileErr: "jump overflow: ...", JumpOverflow: true}
 	compiled := SideResult{}
 
-	for _, plain := range []SideResult{overflow, tooLarge} {
+	for _, plain := range []SideResult{overflow, jumpOverflow} {
 		if v := CompareIdentical(compiled, plain, "optimized vm", "vm"); v != tolerated("capacity bound lifted by optimization") {
 			t.Errorf("lifted bound %q: got %+v", plain.CompileErr, v)
 		}
@@ -18,7 +18,7 @@ func TestCompareIdenticalToleratesOnlyLiftedCapacityBounds(t *testing.T) {
 	if v := CompareIdentical(overflow, compiled, "optimized vm", "vm"); !v.Mismatch {
 		t.Errorf("imposed bound: got %+v", v)
 	}
-	if v := CompareIdentical(overflow, tooLarge, "optimized vm", "vm"); !v.Mismatch {
+	if v := CompareIdentical(overflow, jumpOverflow, "optimized vm", "vm"); !v.Mismatch {
 		t.Errorf("traded bound: got %+v", v)
 	}
 }

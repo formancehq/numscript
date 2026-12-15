@@ -56,7 +56,7 @@ func CompileWithOptions(program parser.Program, featureFlags map[string]struct{}
 	prog, err := ir.Assemble(instrs)
 	// the passes can trade one capacity bound for another (a shorter stream
 	// with longer-lived registers), so the plain stream decides those errors
-	if opts.Optimize && (errors.Is(err, ir.ErrRegisterBankOverflow) || errors.Is(err, ir.ErrProgramTooLarge)) {
+	if opts.Optimize && (errors.Is(err, ir.ErrRegisterBankOverflow) || errors.Is(err, ir.ErrJumpOverflow)) {
 		prog, err = ir.Assemble(compiled.instructions)
 	}
 	if err != nil {
