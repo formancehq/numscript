@@ -120,6 +120,10 @@ func TestCases(t *testing.T) {
 	requireZ3(t)
 	propsFiles, err := filepath.Glob("testdata/cases/*.props")
 	require.NoError(t, err)
+	examples, err := filepath.Glob("examples/*.props")
+	require.NoError(t, err)
+	require.NotEmpty(t, examples)
+	propsFiles = append(propsFiles, examples...)
 	require.NotEmpty(t, propsFiles)
 
 	for _, propsPath := range propsFiles {

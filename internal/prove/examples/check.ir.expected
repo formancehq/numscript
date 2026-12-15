@@ -1,0 +1,4 @@
+always: counterexample
+commits_when_funded: valid
+success_moves_100: valid
+failure_moves_nothing: valid

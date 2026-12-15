@@ -1,0 +1,5 @@
+prop routes: received(@big, USD/2) > 0 => before(@src, USD/2) >= 50
+prop one_side_only: received(@big, USD/2) == 0 or received(@small, USD/2) == 0
+prop small_gets_little: received(@small, USD/2) < 50
+// false: @src may hold less than 50
+prop big_gets_something: received(@big, USD/2) > 0

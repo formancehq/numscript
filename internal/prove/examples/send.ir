@@ -1,0 +1,8 @@
+  $asset = "USD/2"
+  set_current_asset($asset)
+  $src = "src"
+  $dest = "dest"
+  $zero = 0
+  $cap = 100
+  $pulled = pull_account(account: $src, cap: $cap, overdraft: $zero)
+  send_to_account(account: $dest)
