@@ -24,9 +24,6 @@ func scriptMark(r ScriptResult) string {
 // Pretty renders the human report of a system.
 func (r *SystemReport) Pretty() string {
 	w := &strings.Builder{}
-	fmt.Fprintf(w, "system of %d scripts: %s\n", len(r.Scripts), strings.Join(r.Scripts, ", "))
-	fmt.Fprintf(w, "accounts: %s in %s\n", touchedAccounts(r.Accounts, r.Problems...), strings.Join(r.Assets, ", "))
-	fmt.Fprintln(w, "assumption: these scripts are the only transactions, run in any order from the all-zero ledger")
 
 	width := 0
 	for _, inv := range r.Invariants {
@@ -130,7 +127,7 @@ func (r *SystemReport) Pretty() string {
 			writeErr(w, res.Result)
 		}
 	}
-	return w.String()
+	return strings.TrimPrefix(w.String(), "\n")
 }
 
 func writeErr(w *strings.Builder, res Result) {

@@ -242,10 +242,6 @@ A step property holds from every state satisfying the invariants. It is sound fo
 
 ```
 $ numscript prove-system wallet.spec deposit.num transfer.num fee.num withdraw.num
-system of 4 scripts: deposit, transfer, fee, withdraw
-accounts: @fees, @users:alice, @users:bob, @world in USD/2
-assumption: these scripts are the only transactions, run in any order from the all-zero ledger
-
 invariants (induction: they hold at zero, and every script preserves all of them together)
   ✓ users_non_negative            proved      zero ✓  deposit ✓  transfer ✓  fee ✓  withdraw ✓
   ✓ fees_non_negative             proved      zero ✓  deposit ✓  transfer ✓  fee ✓  withdraw ✓

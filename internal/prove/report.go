@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/big"
-	"slices"
 	"sort"
 	"strings"
 
@@ -15,34 +14,6 @@ import (
 	"github.com/formancehq/numscript/internal/prove/prop"
 	"github.com/formancehq/numscript/internal/typecheck"
 )
-
-// touchedAccounts lists the accounts by name, leaving out the made-up ones
-// that stand for the accounts nobody names: the variables that can reach
-// those are listed instead.
-func touchedAccounts(accounts []string, problems ...*encode.Problem) string {
-	var parts []string
-	for _, a := range accounts {
-		fresh := false
-		for _, p := range problems {
-			fresh = fresh || p.IsFresh(a)
-		}
-		if !fresh {
-			parts = append(parts, "@"+a)
-		}
-	}
-	var vars []string
-	for _, p := range problems {
-		for _, v := range p.StrVars {
-			if len(v.Candidates) > 1 && !slices.Contains(vars, "$"+v.Name) {
-				vars = append(vars, "$"+v.Name)
-			}
-		}
-	}
-	if len(vars) != 0 {
-		parts = append(parts, "any account through "+strings.Join(vars, ", "))
-	}
-	return strings.Join(parts, ", ")
-}
 
 func statusIcon(s Status) string {
 	switch s {
