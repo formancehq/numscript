@@ -153,12 +153,20 @@ func RunProgram(
 	}
 
 	// preload balances before executing the script
+	// Balances read by function calls are only batched here: their value is the
+	// one at the statement's execution, after the earlier statements' postings.
+	getBalance := st.evalEnv.getBalance
+	st.evalEnv.getBalance = func(account AccountAddress, asset Asset) (*big.Int, InterpreterError) {
+		st.batchQuery(account, asset, "")
+		return new(big.Int), nil
+	}
 	for _, statement := range program.Statements {
 		err := st.findBalancesQueriesInStatement(statement)
 		if err != nil {
 			return nil, err
 		}
 	}
+	st.evalEnv.getBalance = getBalance
 
 	genericErr := st.runBalancesQuery()
 	if genericErr != nil {
