@@ -25,7 +25,6 @@ type Program struct {
 
 var le = binary.LittleEndian
 
-// TODO review AI blob
 func (p Program) Encode() []byte {
 	instrs := make([]byte, 4*len(p.Instructions))
 	for i, ins := range p.Instructions {
