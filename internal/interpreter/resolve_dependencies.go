@@ -112,6 +112,19 @@ func ResolveDependencies(ctx context.Context, store Store, vars map[string]strin
 		return ResolvedDependencies{}, err
 	}
 
+	// A statement reads balances after the earlier statements' postings, which
+	// are not known here: a negative starting balance may be repaid by then.
+	env.getBalance = func(account AccountAddress, asset Asset) (*big.Int, InterpreterError) {
+		balance, err := getBalance(account, asset)
+		if err != nil {
+			return nil, err
+		}
+		if balance.Sign() < 0 {
+			balance.SetInt64(0)
+		}
+		return balance, nil
+	}
+
 	st := &resolveDependenciesState{env: &env, deps: deps}
 	for _, statement := range program.Statements {
 		if err := st.resolveStatement(statement); err != nil {
