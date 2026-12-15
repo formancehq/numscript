@@ -175,9 +175,7 @@ func (p *Problem) Var(name string) (smt.Term, bool) {
 // VMVars is the vm.Vars payload giving each variable its value in values.
 func (p *Problem) VMVars(values VarValues) *vm.Vars {
 	decls := append([]compiler.VarLayout(nil), p.VarDecls...)
-	for _, v := range p.strLayout {
-		decls = append(decls, v)
-	}
+	decls = append(decls, p.strLayout...)
 	return VMVars(decls, values)
 }
 

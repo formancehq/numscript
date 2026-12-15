@@ -175,7 +175,9 @@ func (e *encoder) save(pos int, in ir.Save) error {
 		if amount == nil {
 			saved = smt.Min(bal, smt.Int64(0))
 		} else {
-			saved = smt.Max0(smt.Sub(bal, amount))
+			// a balance with no positive funds is left as it is: saving
+			// never forgives a debt
+			saved = smt.Ite(smt.Le(bal, smt.Int64(0)), bal, smt.Max0(smt.Sub(bal, amount)))
 		}
 		e.cur.bal[k] = e.def(fmt.Sprintf("bal(%s)@%d", k, pos), smt.Ite(a.g, saved, bal))
 	}
