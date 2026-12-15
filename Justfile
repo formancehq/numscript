@@ -24,6 +24,10 @@ tests:
 test:
     @go test -race -covermode=atomic -coverprofile coverage.txt ./...
 
+# The solver-backed tests skip without z3: this target fails instead.
+prove-tests:
+    @NUMSCRIPT_REQUIRE_Z3=1 go test -race ./internal/prove/... ./internal/cmd/...
+
 # Build the browser WebAssembly binding (dist/numscript.wasm + wasm_exec.js +
 # numscript.wasm.sha256). The wasm-v* release workflow publishes exactly this.
 # wasm_exec.js is version-locked to the building toolchain, so always copy it
