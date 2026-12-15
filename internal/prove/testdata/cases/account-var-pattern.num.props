@@ -1,0 +1,8 @@
+// false, and only because $dest may be an account the pattern matches:
+// nothing names one
+prop users_get_nothing: forall @u in @users:*: received(@u, USD/2) == 0
+prop only_dest_gets_it: forall @u in @users:*: received(@u, USD/2) == 0 or $dest == @u
+// false: $dest may have three segments too
+prop main_accounts_get_nothing: forall @u in @users:*:main: received(@u, USD/2) == 0
+// a name the patterns do not match is credited like any other
+prop dest_credited: success => received($dest, USD/2) == 100

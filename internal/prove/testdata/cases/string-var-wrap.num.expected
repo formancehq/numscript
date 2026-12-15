@@ -1,0 +1,1 @@
+unsupported: the account names @users:$a and @users:$b:pending can be the same account for some values of $a and $b, which is not supported

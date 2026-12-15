@@ -1,0 +1,6 @@
+always_succeeds: counterexample
+world_pays: valid
+alice_untouched: counterexample
+savings_untouched: counterexample
+a_user_gets_all_or_nothing: valid
+nobody_else_pays: valid

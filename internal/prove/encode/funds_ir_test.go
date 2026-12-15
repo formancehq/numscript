@@ -222,4 +222,6 @@ func TestHandIRExpectedOutcomes(t *testing.T) {
 	out = checkFixed(t, parseIR(t, handIR["undrained queue"]), bal("src", "USD/2", 100))
 	require.False(t, out.Success, "the VM fails closed: a debit never became a posting")
 	require.Equal(t, QueuedFunds, out.FailKind)
+	out = checkFixed(t, parseIR(t, handIR["undrained queue"]), bal("src", "USD/2", 0))
+	require.True(t, out.Success, "nothing is pulled from an empty account, so nothing is queued")
 }

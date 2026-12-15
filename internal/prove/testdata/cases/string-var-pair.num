@@ -1,0 +1,11 @@
+#![feature("experimental-account-interpolation")]
+
+vars {
+  string $a
+  string $b
+}
+
+send [USD/2 100] (
+  source = @users:$a allowing unbounded overdraft
+  destination = @users:$b
+)

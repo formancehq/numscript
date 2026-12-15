@@ -1,0 +1,5 @@
+// false, and only when $a and $b differ: with $a == $b the transfer is to
+// itself and no balance changes
+prop no_user_changes: forall @u in @users:*: delta(@u, USD/2) == 0
+prop a_user_moves_by_100: forall @u in @users:*: delta(@u, USD/2) == 0 or delta(@u, USD/2) == 100 or delta(@u, USD/2) == -100
+prop nothing_received_on_failure: forall @x in accounts: not success => received(@x, USD/2) == 0

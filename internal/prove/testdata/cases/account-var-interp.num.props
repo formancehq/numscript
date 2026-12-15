@@ -1,0 +1,8 @@
+// an account var always holds a valid account name, so the name built from it is one too
+prop always_succeeds: success
+prop world_pays: sent(@world, USD/2) == 100
+// false: $d may be "main"
+prop main_untouched: delta(@vault:main, USD/2) == 0
+// false: $d may have several segments
+prop deep_untouched: delta(@vault:a:b, USD/2) == 0
+prop a_vault_gets_all_or_nothing: forall @v in @vault:*: received(@v, USD/2) == 0 or received(@v, USD/2) == 100

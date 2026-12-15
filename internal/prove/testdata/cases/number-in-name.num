@@ -1,0 +1,10 @@
+#![feature("experimental-account-interpolation")]
+
+vars {
+  number $n
+}
+
+send [USD/2 100] (
+  source = @world
+  destination = @users:$n
+)

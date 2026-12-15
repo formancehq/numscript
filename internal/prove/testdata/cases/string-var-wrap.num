@@ -1,0 +1,12 @@
+#![feature("experimental-account-interpolation")]
+
+vars {
+  string $a
+  string $b
+}
+
+// @users:$a is the same account as @users:$b:pending when $a is "x:pending"
+send [USD/2 100] (
+  source = @users:$a
+  destination = @users:$b:pending
+)
