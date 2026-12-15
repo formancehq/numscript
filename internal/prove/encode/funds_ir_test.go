@@ -138,6 +138,17 @@ var handIR = map[string]string{
   check_enough_funds($res, $cap)
   send_to_account(account: $dest)
 `,
+	"two pulls from one account rewound": irPrologue + `
+  $cap = 10
+  mark_push()
+  $p1 = pull_account(account: $a, cap: $cap, overdraft: $zero)
+  $p2 = pull_account(account: $a, cap: $cap, overdraft: $zero)
+  mark_rewind()
+  mark_push()
+  $p3 = pull_account(account: $b, cap: $cap, overdraft: $zero)
+  mark_commit()
+  send_to_account(account: $dest)
+`,
 	"rewind after a join": irPrologue + `
   $cap = 10
   $five = 5
@@ -224,4 +235,9 @@ func TestHandIRExpectedOutcomes(t *testing.T) {
 	require.Equal(t, QueuedFunds, out.FailKind)
 	out = checkFixed(t, parseIR(t, handIR["undrained queue"]), bal("src", "USD/2", 0))
 	require.True(t, out.Success, "nothing is pulled from an empty account, so nothing is queued")
+
+	out = checkFixed(t, parseIR(t, handIR["two pulls from one account rewound"]), bal("a", "USD/2", 15, "b", "USD/2", 20))
+	require.True(t, out.Success)
+	require.Equal(t, "15", out.After[Key{"a", "USD/2"}].String(), "the rewind repays both pulls")
+	require.Equal(t, "10", out.Sent[Key{"b", "USD/2"}].String())
 }

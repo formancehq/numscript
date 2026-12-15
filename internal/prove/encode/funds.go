@@ -236,7 +236,7 @@ func (e *encoder) markEnd(pos int, in ir.MarkEnd) error {
 		}
 		for _, a := range sl.accts {
 			k := Key{a.name, asset}
-			e.cur.bal[k] = e.def(fmt.Sprintf("bal(%s)@%d", k, pos), smt.Add(e.balanceOf(e.cur, k), smt.Ite(smt.And(repay, a.g), sl.amount, smt.Int64(0))))
+			e.cur.bal[k] = e.def(fmt.Sprintf("bal(%s)#%d@%d", k, sl.pos, pos), smt.Add(e.balanceOf(e.cur, k), smt.Ite(smt.And(repay, a.g), sl.amount, smt.Int64(0))))
 		}
 		sl.amount = e.def(fmt.Sprintf("slot#%d@%d", sl.pos, pos), smt.Ite(repay, smt.Int64(0), sl.amount))
 	}
