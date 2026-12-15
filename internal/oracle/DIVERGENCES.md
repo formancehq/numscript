@@ -162,18 +162,19 @@ numscript floors the save at the real balance of 50, leaving 0, so the whole
 100 overdraft is available. Ledger subtracts unfloored to -50, so the overdraft
 only brings it back to 50. Same script, twice the money moved.
 
-The floor also works from the other side of zero. On a balance of -50,
-`save [COIN 0]` raises it to 0 on numscript and leaves it at -50 on ledger, so
-the same bounded overdraft of 100 then moves 100 against 50: a save of nothing
-changes the outcome.
+Existing debt is preserved. On a balance of -50, `save [COIN 0]` leaves
+-50 in numscript, the oracle and ledger, so a bounded overdraft of 100 can
+only move 50. Previously numscript and the oracle raised this balance to zero,
+incorrectly restoring used overdraft. The fixed-amount save now reserves only
+positive funds, just like `save [COIN *]`.
 
 Verified at ledger main `35bb7ffac`: `save [COIN 100] from @src` against a
 balance of 50 gives `balances=map[@src:map[COIN:-50]]`.
 
 **The oracle was changed to match numscript**, in `vm/machine.go`, `OP_SAVE`,
-`case machine.Monetary`: the result of `balance.Sub(amount)` is floored at
-zero. The `*` branch already agreed -- both engines zero a positive balance and
-leave a negative one alone.
+`case machine.Monetary`: for a positive balance, the result of
+`balance.Sub(amount)` is floored at zero; an existing negative balance is left
+alone. The `*` branch follows the same rule.
 
 This is the second time the oracle floors. It originally did, with a comment
 saying it matched the interpreter; that was reverted as the oracle bending
@@ -215,7 +216,7 @@ first script; it diverges against a checkout without the floor.
 
 **What it cost.** On `save`, as on `kept`, the oracle is no longer independent
 of numscript. A `save` regression in the interpreter will not be caught here.
-`TestOracleSaveFloorsAtZero` and `TestOracleSaveOnNegativeBalanceFloorsAtZero`
+`TestOracleSaveFloorsAtZero` and `TestOracleSaveOnNegativeBalancePreservesDebt`
 cover it instead, with ledger's numbers in the comments.
 
 **Open question:** ledger adopting the floor. Ledger PR #2109
@@ -450,7 +451,7 @@ interpreter only, and `internal/compiler/scripts_test.go` skips them.
 |---|---|
 | 1 | the sweep, as a named tolerance. `TestMissingFundsClassificationMismatchStillCaught` pins that the opposite direction is not tolerated |
 | 2 | `TestKnownBugRepros` (the engines agree now) and `TestOracleKeptComplex` |
-| 3 | `TestKnownBugRepros` (the engines agree now), `TestOracleSaveFloorsAtZero` and `TestOracleSaveOnNegativeBalanceFloorsAtZero` |
+| 3 | `TestKnownBugRepros` (the engines agree now), `TestOracleSaveFloorsAtZero` and `TestOracleSaveOnNegativeBalancePreservesDebt` |
 | 4 | `TestSourceSideNegativeMaxClauseTolerated`, `TestMissingFundsClassificationMismatchStillCaught` and, destination side, `TestDestinationSideNegativeMaxTolerated` |
 | 5 | `TestKnownOpenDivergences` |
 | 6 | `TestKnownBugRepros` (the engines agree now), both sides, and the interpreter's own over-100% tests |
