@@ -1,0 +1,10 @@
+send [USD 100] (
+  source = @world
+  destination = @alice
+)
+
+// Calls nested under prefix, binary and monetary expressions are deferred too.
+send -([USD 0] - [USD get_amount(balance(@alice, USD))]) (
+  source = @bob
+  destination = @dest
+)
