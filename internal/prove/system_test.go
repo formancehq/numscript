@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/formancehq/numscript/internal/ansi"
 	"github.com/formancehq/numscript/internal/funds"
 	"github.com/formancehq/numscript/internal/prove/encode"
 	"github.com/formancehq/numscript/internal/prove/prop"
@@ -117,6 +118,28 @@ func TestSystemWalletWeak(t *testing.T) {
 			"the CTI is a state the invariants allow and withdraw breaks: world=%s bob=%s", world, bob)
 	}
 	require.Equal(t, 1, r.ExitCode())
+}
+
+// Preservation assumes every invariant: with contradictory invariants every
+// preservation check passes, so the one that holds at zero passes its own
+// checks while deposit breaks it.
+func TestSystemConditionalInvariant(t *testing.T) {
+	requireZ3(t)
+	props, errs := prop.ParseFile(`
+inv positive: bal(@users:alice, USD/2) > 0
+inv not_positive: bal(@users:alice, USD/2) <= 0
+`)
+	require.Empty(t, errs)
+	r, err := CheckSystem(context.Background(), loadSystem(t, "deposit"), props, Options{Solver: smt.Solver{}})
+	require.NoError(t, err)
+	require.False(t, r.Invariants[0].ChecksPass())
+	require.True(t, r.Invariants[1].ChecksPass())
+	require.False(t, r.InvariantsProved())
+	require.Equal(t, 1, r.ExitCode())
+	out := r.Pretty()
+	require.Contains(t, out, mark(false)+" positive      not proved")
+	require.Contains(t, out, ansi.ColorYellow("!")+" not_positive  conditional")
+	require.NotContains(t, out, "  proved ")
 }
 
 // An overdraft on a user account breaks the non-negativity of users.
@@ -308,7 +331,7 @@ func randomWalk(t *testing.T, ctx context.Context, scripts []Script, r *SystemRe
 			}
 			state = next
 			for _, inv := range r.Invariants {
-				if inv.Proved() {
+				if r.InvariantsProved() {
 					require.True(t, prop.Eval(expandOver(t, inv.Property.Formula, p, accounts), stateLookup(beforeState(state)), true),
 						"inv %s is violated after %s at walk %d step %d, vars %v: %v", inv.Property.Name, scripts[i].Name, walk, step, vars, state)
 				}

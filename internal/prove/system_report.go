@@ -38,16 +38,25 @@ func (r *SystemReport) Pretty() string {
 
 	if len(r.Invariants) != 0 {
 		fmt.Fprintln(w, "\ninvariants (induction: they hold at zero, and every script preserves all of them together)")
+		proved := r.InvariantsProved()
+		conditional := false
 		for _, inv := range r.Invariants {
-			verdict := "proved"
-			if !inv.Proved() {
-				verdict = "not proved"
+			icon, verdict := mark(true), "proved"
+			switch {
+			case !inv.ChecksPass():
+				icon, verdict = mark(false), "not proved"
+			case !proved:
+				icon, verdict = ansi.ColorYellow("!"), "conditional"
+				conditional = true
 			}
 			cells := []string{"zero " + mark(inv.BaseHolds)}
 			for _, p := range inv.Preserved {
 				cells = append(cells, scriptMark(p))
 			}
-			fmt.Fprintf(w, "  %s %-*s  %-11s %s\n", mark(inv.Proved()), width, inv.Property.Name, verdict, strings.Join(cells, "  "))
+			fmt.Fprintf(w, "  %s %-*s  %-11s %s\n", icon, width, inv.Property.Name, verdict, strings.Join(cells, "  "))
+		}
+		if conditional {
+			fmt.Fprintln(w, ansi.ColorYellow("  ! a conditional invariant is preserved only assuming every invariant, including one that is not proved: it is not proved either"))
 		}
 	}
 

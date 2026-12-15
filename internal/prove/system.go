@@ -68,9 +68,10 @@ type InvariantReport struct {
 	Preserved []ScriptResult
 }
 
-// Proved says whether the invariant holds in the initial state and every
-// script preserves it.
-func (r InvariantReport) Proved() bool {
+// ChecksPass says whether the invariant holds in the initial state and every
+// script preserves it, assuming every invariant. It is proved only when the
+// checks of every invariant pass (SystemReport.InvariantsProved).
+func (r InvariantReport) ChecksPass() bool {
 	if !r.BaseHolds {
 		return false
 	}
@@ -104,7 +105,7 @@ type SystemReport struct {
 // makes the step properties sound.
 func (r *SystemReport) InvariantsProved() bool {
 	for _, inv := range r.Invariants {
-		if !inv.Proved() {
+		if !inv.ChecksPass() {
 			return false
 		}
 	}
