@@ -36,6 +36,33 @@ func Typecheck(e Expr, known Known) []Error {
 	return c.errs
 }
 
+// CheckComparedAccounts checks the accounts of the account comparisons, on
+// the formula before Expand: Expand folds every comparison of two account
+// names, so Typecheck never sees them.
+func CheckComparedAccounts(e Expr, known Known) []Error {
+	c := &checker{known: known}
+	var walk func(e Expr, bound string)
+	walk = func(e Expr, bound string) {
+		switch e := e.(type) {
+		case *AccountCmp:
+			for _, account := range []string{e.L, e.R} {
+				if account != bound {
+					c.checkAccount(e, account)
+				}
+			}
+		case *Unary:
+			walk(e.X, bound)
+		case *Binary:
+			walk(e.L, bound)
+			walk(e.R, bound)
+		case *Forall:
+			walk(e.Body, e.Var)
+		}
+	}
+	walk(e, "")
+	return c.errs
+}
+
 func (c *checker) err(e Expr, msg string) {
 	c.errs = append(c.errs, Error{Range: e.GetRange(), Msg: msg})
 }

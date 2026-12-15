@@ -73,7 +73,11 @@ func Check(ctx context.Context, s Script, props []prop.Property, opts Options) (
 		if pr.Kind != prop.KindProp {
 			return nil, PropertyError{Property: pr, Errors: []prop.Error{{Range: pr.Range, Msg: pr.Kind.String() + " is about every script: check it with prove-system"}}}
 		}
-		expanded, generics, errs := prop.Expand(prop.BindVars(pr.Formula, isAccountVar(known)), universe)
+		bound := prop.BindVars(pr.Formula, isAccountVar(known))
+		if errs := prop.CheckComparedAccounts(bound, known); len(errs) != 0 {
+			return nil, PropertyError{Property: pr, Errors: errs}
+		}
+		expanded, generics, errs := prop.Expand(bound, universe)
 		if len(errs) != 0 {
 			return nil, PropertyError{Property: pr, Errors: errs}
 		}

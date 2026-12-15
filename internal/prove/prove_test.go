@@ -171,13 +171,20 @@ func TestCases(t *testing.T) {
 func TestPropertyErrors(t *testing.T) {
 	requireZ3(t)
 	script := loadScript(t, "testdata/cases/simple-send.num")
-	pr, errs := prop.ParseInline("after(@nobody, USD/2) == 0")
-	require.Empty(t, errs)
-	_, err := Check(context.Background(), script, []prop.Property{pr}, Options{})
-	var propErr PropertyError
-	require.ErrorAs(t, err, &propErr)
-	require.Len(t, propErr.Errors, 1)
-	require.Equal(t, "account @nobody is not referenced by the script (known: @dest, @src)", propErr.Errors[0].Msg)
+	for _, src := range []string{
+		"after(@nobody, USD/2) == 0",
+		// the comparisons fold before the atoms are checked
+		"@src != @nobody",
+		"forall @x in accounts: @x != @nobody",
+	} {
+		pr, errs := prop.ParseInline(src)
+		require.Empty(t, errs)
+		_, err := Check(context.Background(), script, []prop.Property{pr}, Options{})
+		var propErr PropertyError
+		require.ErrorAs(t, err, &propErr, src)
+		require.Len(t, propErr.Errors, 1, src)
+		require.Equal(t, "account @nobody is not referenced by the script (known: @dest, @src)", propErr.Errors[0].Msg, src)
+	}
 }
 
 func TestReportOutput(t *testing.T) {

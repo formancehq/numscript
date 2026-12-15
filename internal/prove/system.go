@@ -216,7 +216,11 @@ func CheckSystem(ctx context.Context, scripts []Script, props []prop.Property, o
 			scoped = problems[i]
 			knownVars(scoped, &known)
 		}
-		expanded, generics, errs := prop.Expand(prop.BindVars(pr.Formula, isAccountVar(known)), universe)
+		bound := prop.BindVars(pr.Formula, isAccountVar(known))
+		if errs := prop.CheckComparedAccounts(bound, known); len(errs) != 0 {
+			return nil, PropertyError{Property: pr, Errors: errs}
+		}
+		expanded, generics, errs := prop.Expand(bound, universe)
 		if len(errs) != 0 {
 			return nil, PropertyError{Property: pr, Errors: errs}
 		}

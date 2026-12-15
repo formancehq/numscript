@@ -223,6 +223,7 @@ func TestSystemRejects(t *testing.T) {
 		{"inv a: before(@world, USD/2) <= 0", "an invariant is about one ledger state: use bal(@world, USD/2), not before()"},
 		{"step a: bal(@world, USD/2) <= 0", "bal() is for invariants (inv); about a run, use before() or after()"},
 		{"inv a: bal(@nobody, USD/2) <= 0", "account @nobody is not referenced by the script"},
+		{"inv a: forall @x in @users:*: @x != @users:nobody", "account @users:nobody is not referenced by the script"},
 		{"inv a: success => bal(@world, USD/2) <= 0", "success and fails need a run"},
 		{"inv a: bal(@world, USD/2) <= $n", "an invariant is about one ledger state, which has no variables: it cannot name $n"},
 		{"step a: success => $n > 0", "this step is about every script: to name $n, scope it to one script with 'step a on <script>: ...'"},
