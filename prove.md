@@ -289,6 +289,8 @@ A run depends on the value of a var only through the account names built from it
 
 Take two assignments of the vars that agree on these four points for every name the script builds. The two runs are the same up to a renaming of the accounts nobody names. The initial balances are universally quantified, and a property (after forall expansion) treats two unnamed accounts that match the same patterns alike. So the property holds on one run exactly when it holds on the other, and one assignment per class is enough.
 
+The renaming exists because of point 3. Map each name the first run builds to the name the second run builds from the same expression, and each named account to itself. By the four points this is one-to-one on a finite set of names, and it keeps the patterns each name matches. It extends to a renaming `π` of every account name that keeps the patterns too. Group the names by the exact set of patterns they match. A group is either infinite, and then the finitely many names already mapped leave two infinite remainders to pair up, or finite, and a one-to-one map from part of a finite set into itself extends to a renaming of the whole set. The second run starts from the balances `B ∘ π⁻¹`. It reads the same validity, the same `str_eq` results and the same balances as the first run, so it takes the same branches and posts the same amounts between accounts that correspond through `π`.
+
 The candidates of an `account` var (`candidates.go`, `buildCandidates`):
 
 - every named account, `@world` included;
