@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/formancehq/numscript/internal/ansi"
 	"github.com/formancehq/numscript/internal/compiler"
 	"github.com/formancehq/numscript/internal/funds"
 	"github.com/formancehq/numscript/internal/ir"
@@ -163,7 +164,11 @@ func TestCases(t *testing.T) {
 			for i, res := range report.Results {
 				want, ok := expected[res.Property.Name]
 				require.True(t, ok, "no expectation for property %q", res.Property.Name)
-				require.Equal(t, want, res.Status.String(), "property %q: %v %v", res.Property.Name, res.Err, res.Diffs)
+				got := res.Status.String()
+				if res.Vacuous {
+					got = "vacuous"
+				}
+				require.Equal(t, want, got, "property %q: %v %v", res.Property.Name, res.Err, res.Diffs)
 				if res.Status == Valid {
 					crossCheck(t, script.Instrs, report.Problem, res, int64(i))
 				}
@@ -201,11 +206,9 @@ func TestReportOutput(t *testing.T) {
 	report, err := Check(context.Background(), script, props, Options{Solver: smt.Solver{Timeout: 10 * time.Second}})
 	require.NoError(t, err)
 	require.Equal(t, 1, report.ExitCode())
-	require.True(t, *report.SuccessReachable)
-	require.True(t, *report.FailureReachable)
 
-	out := report.Pretty("simple-send.num")
-	require.Contains(t, out, "success reachable: yes; failure reachable: yes")
+	out := report.Pretty()
+	require.NotContains(t, out, "vacuous")
 	require.Contains(t, out, "src_never_negative: after(@src, USD/2) >= 0")
 	require.Contains(t, out, "initial balances:")
 	require.Contains(t, out, "missing funds")
@@ -231,7 +234,7 @@ func TestNegativeVarCounterexample(t *testing.T) {
 	require.Negative(t, res.Vars.Ints["amount"].Sign())
 	require.Equal(t, encode.NegativeAmount, res.Replay.FailKind)
 
-	out := report.Pretty("number-var-negative.num")
+	out := report.Pretty()
 	require.Contains(t, out, "  variables:\n    $amount = "+res.Vars.Ints["amount"].String()+"\n")
 	js, err := report.JSON("number-var-negative.num")
 	require.NoError(t, err)
@@ -268,4 +271,26 @@ func TestExitCodePrecedence(t *testing.T) {
 	require.Equal(t, 2, report(Valid, Unknown).ExitCode())
 	require.Equal(t, 3, report(Counterexample, SolverError, Unknown).ExitCode())
 	require.Equal(t, 3, report(ToolBug, Counterexample).ExitCode())
+}
+
+// A valid property whose premise no run satisfies is reported as vacuous.
+func TestReportVacuous(t *testing.T) {
+	requireZ3(t)
+	script := loadScript(t, "testdata/cases/vacuous.num")
+	src, err := os.ReadFile("testdata/cases/vacuous.num.props")
+	require.NoError(t, err)
+	props, errs := prop.ParseFile(string(src))
+	require.Empty(t, errs)
+	report, err := Check(context.Background(), script, props, Options{Solver: smt.Solver{}})
+	require.NoError(t, err)
+	require.Equal(t, 0, report.ExitCode())
+
+	out := report.Pretty()
+	require.Contains(t, out, ansi.ColorYellow("!")+" anything        vacuous")
+	require.Contains(t, out, "anything: success => received(@dest, USD/2) == 1000000\n  valid only because no run satisfies its premise")
+	require.Contains(t, out, "2 valid (1 vacuous)")
+
+	js, err := report.JSON("vacuous.num")
+	require.NoError(t, err)
+	require.Contains(t, string(js), `"vacuous": true`)
 }

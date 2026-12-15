@@ -1,3 +1,4 @@
+| `vacuous` | ! | valid, but no run satisfies the premise of `A => B`, so the property says nothing about the script; a block explains it | 0 |
 # The numscript prover
 
 `numscript prove` checks a boolean property about one script for every initial balance and answers `valid`, `counterexample` or `unknown`. The script is compiled to the IR (see [ir-textual-format.md](ir-textual-format.md)), the IR is encoded into one quantifier-free SMT problem, and an external solver decides it. Everything lives under [internal/prove/](internal/prove/). [internal/prove/examples/](internal/prove/examples/) has small IR programs to try it on, with their SMT problems explained.
@@ -150,7 +151,7 @@ Negative initial balances are in the universe. A `pull_account` with overdraft 0
 
 Properties in a file are independent checks: each is its own `check-sat`, and none assumes another.
 
-Vacuity: `success => φ` is valid for every φ when no initial balance makes the run succeed. `vacuous.num` sends `2/3 from @a` and `2/3 from @b`, which fails `assert_leftover` on every balance, so `success => received(@dest, USD/2) == 1_000_000` is valid. The report header's `success reachable: no` is the tell; it also says whether failure is reachable (`allotment.num` and `send-all.num` never fail).
+Vacuity: `success => φ` is valid for every φ when no initial balance makes the run succeed. `vacuous.num` sends `2/3 from @a` and `2/3 from @b`, which fails `assert_leftover` on every balance, so `success => received(@dest, USD/2) == 1_000_000` is valid. The report says so: a valid property `A => B` gets one more `check-sat`, the model with `A` asserted, and is reported `vacuous` when no run satisfies `A`. For a `forall` of implications it is vacuous when no instance's premise can hold. `vacuous-premise.num` shows a premise that contradicts itself and one about a pair the script never credits.
 
 Three more fixtures show the atoms at work. `capped-source.num` (`send [USD/2 100]` from `max [USD/2 30] from @a` then `@b`, to `@dest`): `success => sent(@a, USD/2) == min(30, max(0, before(@a, USD/2)))` and `success => moved(@a, @dest, USD/2) + moved(@b, @dest, USD/2) == 100` are valid; `sent(@a, USD/2) == 30` has the counterexample `before(@a) == -1, before(@b) == -1`, where the run fails and `sent(@a) == 0`. `oneof-source.num` (`source = oneof { @a @b }`): `success <=> (before(@a, USD/2) >= 100 or before(@b, USD/2) >= 100)` and `before(@a, USD/2) >= 100 => sent(@a, USD/2) == 100` are valid, `before(@b, USD/2) >= 100 => sent(@b, USD/2) == 100` is refuted at `before(@a) == 100, before(@b) == 101` (the first branch that can pay wins), and `before(@a, USD/2) == 50 and before(@b, USD/2) >= 100 => after(@a, USD/2) == 50` is valid because the 50 pulled from `@a` on the branch that fell short is repaid by `mark_rewind`. `allotment.num` (`send [USD/2 *]` from `@src`, `1/2 to @a`, `remaining to @b`): `success => received(@a, USD/2) == sent(@src, USD/2) / 2 + sent(@src, USD/2) % 2` is valid, each share being floored and the missing unit added back to the first clause, and `received(@a, USD/2) == received(@b, USD/2)` is refuted at `before(@src) == 3` (`@a` gets 2, `@b` gets 1).
 
@@ -324,8 +325,6 @@ A property that names an account var is lowered the same way: `before($src, USD/
 `numscript prove internal/prove/testdata/cases/simple-send.num`:
 
 ```
-internal/prove/testdata/cases/simple-send.num: touches @dest, @src in USD/2; success reachable: yes; failure reachable: yes
-
   ✓ enough_means_success         valid          10ms
   ✓ dest_credited                valid          8ms
   × src_never_negative           counterexample 8ms
@@ -346,7 +345,7 @@ internal/prove/testdata/cases/simple-send.num: touches @dest, @src in USD/2; suc
 6 valid, 1 counterexample
 ```
 
-The header names the touched accounts and assets and answers two extra `check-sat`s, the model with `success` asserted and with `fails` asserted (`yes`, `no`, or `unknown` when the solver could not tell). Then one line per property with its status and the solver plus replay time, one block per property that is neither valid nor unknown, and the counts. A counterexample block shows the formula, the initial balances of every pair the model knows (property-only pairs included), the value of each var under `variables:` (`$n = -1`, `$src = @world`, `$id = "vip:pool"`, omitted for a script without vars), the outcome (`success`, or the failing IR instruction and the failure kind), and the value of each atom of the formula on the VM run.
+One line per property with its status and the solver plus replay time, one block per property that is neither valid nor unknown, and the counts. A counterexample block shows the formula, the initial balances of every pair the model knows (property-only pairs included), the value of each var under `variables:` (`$n = -1`, `$src = @world`, `$id = "vip:pool"`, omitted for a script without vars), the outcome (`success`, or the failing IR instruction and the failure kind), and the value of each atom of the formula on the VM run.
 
 | status | icon | meaning | exit |
 | --- | --- | --- | --- |
@@ -365,8 +364,6 @@ The exit code is the worst status over all properties, by precedence rather than
   "script": "internal/prove/testdata/cases/simple-send.num",
   "accounts": ["dest", "src"],
   "assets": ["USD/2"],
-  "successReachable": true,
-  "failureReachable": true,
   "results": [
     { "name": "dest_credited", "formula": "success => after(@dest, USD/2) == before(@dest, USD/2) + 100", "status": "valid", "durationMs": 8 },
     {
@@ -382,7 +379,7 @@ The exit code is the worst status over all properties, by precedence rather than
 }
 ```
 
-A counterexample of a script with vars also carries `"vars": { "n": -1, "src": "world" }`, by name without the `$`: a JSON number for a `number` var, a JSON string for an `account` or `string` var. For a script with `account` or `string` vars the header lists the named accounts and then `any account through $src, $dest`, while `"accounts"` in the JSON also lists the made-up `fresh` names. `successReachable`/`failureReachable` are `null` when unknown; `failure` is present only when `outcome` is `"fails"`; balance amounts are JSON numbers, atom values are strings; a `tool-bug` result carries `modelVmDiffs`, and a solver or replay error carries `error`.
+A counterexample of a script with vars also carries `"vars": { "n": -1, "src": "world" }`, by name without the `$`: a JSON number for a `number` var, a JSON string for an `account` or `string` var. For a script with `account` or `string` vars `"accounts"` also lists the made-up `fresh` names. A vacuous result carries `"vacuous": true`; `failure` is present only when `outcome` is `"fails"`; balance amounts are JSON numbers, atom values are strings; a `tool-bug` result carries `modelVmDiffs`, and a solver or replay error carries `error`.
 
 Flags: `--prop` (repeatable) and `--props <file>`; `--solver z3|cvc5|<path>` (default `z3`; the executable's basename picks the arguments, `z3 -in -smt2 -t:<ms>` or `cvc5 --lang smt2 --tlimit=<ms>`, and any other executable is run with no arguments and must read SMT-LIB2 on stdin); `--timeout` (default `10s` per property, passed as the solver's own soft limit so it answers `unknown` instead of dying, with the process killed 2 s later; `0` disables both); `--max-alternatives <n>` (default 256) bounds the candidate values of an `account` or `string` var, and a script that needs more is unsupported; `--emit-smt <dir>` writes each property's complete problem to `<dir>/<name>.smt2`, `--emit-smt -` prints them to stdout under `; ---- <name>` headers. The emitted text ends at `(assert (not property))`; append `(check-sat)` to reproduce a verdict outside the tool.
 

@@ -1,0 +1,5 @@
+contradiction: vacuous
+src_never_receives: vacuous
+fails_when_short: valid
+only_src_sends: valid
+nobody_receives_twice: vacuous

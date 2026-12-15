@@ -169,7 +169,7 @@ func proveScript(scriptPath string, opts ProveArgs) error {
 			return err
 		}
 	case OutputFormatPretty:
-		if _, err := os.Stdout.WriteString(report.Pretty(scriptPath)); err != nil {
+		if _, err := os.Stdout.WriteString(report.Pretty()); err != nil {
 			return err
 		}
 	default:

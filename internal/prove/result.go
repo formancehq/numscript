@@ -49,6 +49,8 @@ type Result struct {
 	Property prop.Property
 	Declared prop.Expr
 	Status   Status
+	// Vacuous is set on Valid when no run satisfies the property's premise.
+	Vacuous  bool
 	Duration time.Duration
 	// SMT is the complete problem the solver was given, and Problem the
 	// script's model it is about.
@@ -79,11 +81,7 @@ func (r Result) DeclaredFormula() prop.Expr {
 
 type Report struct {
 	Problem *encode.Problem
-	// SuccessReachable and FailureReachable say whether some initial balance
-	// makes the run succeed / fail; nil when the solver could not tell.
-	SuccessReachable *bool
-	FailureReachable *bool
-	Results          []Result
+	Results []Result
 }
 
 // ExitCode maps a report to the CLI's contract: 0 all valid, 1 a

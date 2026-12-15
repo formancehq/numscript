@@ -16,20 +16,6 @@ import (
 	"github.com/formancehq/numscript/internal/typecheck"
 )
 
-func yesNo(b *bool) string {
-	switch {
-	case b == nil:
-		return "unknown"
-	case *b:
-		return "yes"
-	}
-	return "no"
-}
-
-func (r *Report) touched() string {
-	return touchedAccounts(r.Problem.Accounts, r.Problem) + " in " + strings.Join(r.Problem.Assets, ", ")
-}
-
 // touchedAccounts lists the accounts by name, leaving out the made-up ones
 // that stand for the accounts nobody names: the variables that can reach
 // those are listed instead.
@@ -71,22 +57,30 @@ func statusIcon(s Status) string {
 }
 
 // Pretty renders the human report.
-func (r *Report) Pretty(title string) string {
+func (r *Report) Pretty() string {
 	w := &strings.Builder{}
-	fmt.Fprintf(w, "%s: touches %s; success reachable: %s; failure reachable: %s\n\n",
-		title, r.touched(), yesNo(r.SuccessReachable), yesNo(r.FailureReachable))
 
 	width := 0
 	for _, res := range r.Results {
 		width = max(width, len(res.Property.Name))
 	}
 	for _, res := range r.Results {
-		fmt.Fprintf(w, "  %s %-*s  %-14s %s\n", statusIcon(res.Status), width, res.Property.Name, res.Status, res.Duration.Round(1e6))
+		icon, status := statusIcon(res.Status), res.Status.String()
+		if res.Vacuous {
+			icon, status = ansi.ColorYellow("!"), "vacuous"
+		}
+		fmt.Fprintf(w, "  %s %-*s  %-14s %s\n", icon, width, res.Property.Name, status, res.Duration.Round(1e6))
 	}
 
 	counts := map[Status]int{}
+	vacuousCount := 0
 	for _, res := range r.Results {
 		counts[res.Status]++
+		if res.Vacuous {
+			vacuousCount++
+			fmt.Fprintf(w, "\n%s %s: %s\n  valid only because no run satisfies its premise: it says nothing about this script\n", ansi.ColorYellow("!"), res.Property.Name, prop.Dump(res.DeclaredFormula()))
+			continue
+		}
 		if res.Status == Valid || res.Status == Unknown {
 			continue
 		}
@@ -124,6 +118,9 @@ func (r *Report) Pretty(title string) string {
 	for _, s := range []Status{Valid, Counterexample, Unknown, ToolBug, SolverError} {
 		if counts[s] != 0 {
 			parts = append(parts, fmt.Sprintf("%d %s", counts[s], s))
+			if s == Valid && vacuousCount != 0 {
+				parts[len(parts)-1] += fmt.Sprintf(" (%d vacuous)", vacuousCount)
+			}
 		}
 	}
 	fmt.Fprintf(w, "\n%s\n", strings.Join(parts, ", "))
@@ -240,18 +237,17 @@ func less(a, b encode.Key) bool {
 }
 
 type jsonReport struct {
-	Script           string       `json:"script"`
-	Accounts         []string     `json:"accounts"`
-	Assets           []string     `json:"assets"`
-	SuccessReachable *bool        `json:"successReachable"`
-	FailureReachable *bool        `json:"failureReachable"`
-	Results          []jsonResult `json:"results"`
+	Script   string       `json:"script"`
+	Accounts []string     `json:"accounts"`
+	Assets   []string     `json:"assets"`
+	Results  []jsonResult `json:"results"`
 }
 
 type jsonResult struct {
 	Name           string              `json:"name"`
 	Formula        string              `json:"formula"`
 	Status         Status              `json:"status"`
+	Vacuous        bool                `json:"vacuous,omitempty"`
 	DurationMs     int64               `json:"durationMs"`
 	Error          string              `json:"error,omitempty"`
 	Counterexample *jsonCounterexample `json:"counterexample,omitempty"`
@@ -275,18 +271,17 @@ type jsonFailure struct {
 // values are strings.
 func (r *Report) JSON(title string) ([]byte, error) {
 	out := jsonReport{
-		Script:           title,
-		Accounts:         r.Problem.Accounts,
-		Assets:           r.Problem.Assets,
-		SuccessReachable: r.SuccessReachable,
-		FailureReachable: r.FailureReachable,
-		Results:          []jsonResult{},
+		Script:   title,
+		Accounts: r.Problem.Accounts,
+		Assets:   r.Problem.Assets,
+		Results:  []jsonResult{},
 	}
 	for _, res := range r.Results {
 		jr := jsonResult{
 			Name:       res.Property.Name,
 			Formula:    prop.Dump(res.DeclaredFormula()),
 			Status:     res.Status,
+			Vacuous:    res.Vacuous,
 			DurationMs: res.Duration.Milliseconds(),
 		}
 		if res.Err != nil {

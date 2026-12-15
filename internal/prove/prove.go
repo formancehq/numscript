@@ -110,8 +110,6 @@ func Check(ctx context.Context, s Script, props []prop.Property, opts Options) (
 	p.AddKeys(extraKeys, extraMoves)
 
 	report := &Report{Problem: p}
-	report.SuccessReachable = reachable(ctx, p, p.Success, opts.Solver)
-	report.FailureReachable = reachable(ctx, p, p.Fails, opts.Solver)
 	for i, pr := range expandedProps {
 		res := checkOne(ctx, s.Instrs, p, pr, opts.Solver)
 		res.Declared = declared[i]
@@ -120,13 +118,40 @@ func Check(ctx context.Context, s Script, props []prop.Property, opts Options) (
 	return report, nil
 }
 
-func reachable(ctx context.Context, p *encode.Problem, flag smt.Term, solver smt.Solver) *bool {
-	res, err := solver.CheckSat(ctx, p.Text()+"(assert "+smt.Print(flag)+")\n", nil)
-	if err != nil || res.Status == smt.Unknown {
+// premise is what a property assumes: A for A => B, and for a conjunction of
+// implications (an expanded forall) the disjunction of their premises. It is
+// nil when the property assumes nothing.
+func premise(e prop.Expr) []prop.Expr {
+	b, ok := e.(*prop.Binary)
+	if !ok {
 		return nil
 	}
-	v := res.Status == smt.Sat
-	return &v
+	switch b.Op {
+	case prop.Implies:
+		return []prop.Expr{b.L}
+	case prop.And:
+		l, r := premise(b.L), premise(b.R)
+		if l == nil || r == nil {
+			return nil
+		}
+		return append(l, r...)
+	}
+	return nil
+}
+
+// vacuous says whether a valid property holds only because no run satisfies
+// its premise.
+func vacuous(ctx context.Context, p *encode.Problem, pr prop.Property, solver smt.Solver) bool {
+	ps := premise(pr.Formula)
+	if ps == nil {
+		return false
+	}
+	terms := make([]smt.Term, len(ps))
+	for i, e := range ps {
+		terms[i] = lower(p, e)
+	}
+	res, err := solver.CheckSat(ctx, p.Text()+"(assert "+smt.Print(smt.Or(terms...))+")\n", nil)
+	return err == nil && res.Status == smt.Unsat
 }
 
 func resolver(p *encode.Problem) func(prop.Atom) smt.Term {
@@ -183,6 +208,7 @@ func checkOne(ctx context.Context, instrs []ir.Instr, p *encode.Problem, pr prop
 	switch res.Status {
 	case smt.Unsat:
 		result.Status = Valid
+		result.Vacuous = vacuous(ctx, p, pr, solver)
 		return result
 	case smt.Unknown:
 		result.Status = Unknown
