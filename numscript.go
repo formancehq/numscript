@@ -210,6 +210,7 @@ type (
 	CompilerCannotCastToString             = compiler.CannotCastToString
 	CompilerCannotStoreScopedAccountInMeta = compiler.CannotStoreScopedAccountInMeta
 	CompilerExperimentalFeature            = compiler.ExperimentalFeature
+	CompilerDeniedFeature                  = compiler.DeniedFeature
 	CompilerInvalidFeature                 = compiler.InvalidFeature
 )
 
@@ -270,6 +271,16 @@ func (p ParseResult) CompileWithFeatureFlags(featureFlags map[string]struct{}) (
 	}
 
 	return compiler.Compile(p.parseResult.Value, featureFlags)
+}
+
+// CompileWithDeniedFeatures is CompileWithFeatureFlags, but fails with
+// CompilerDeniedFeature when the script uses a feature in deniedFeatures, even
+// if featureFlags or the script enable it.
+func (p ParseResult) CompileWithDeniedFeatures(featureFlags, deniedFeatures map[string]struct{}) (VarsEncoder, CompiledProgram, error) {
+	if len(p.parseResult.Errors) != 0 {
+		return VarsEncoder{}, CompiledProgram{}, p.parseResult.Errors[0]
+	}
+	return compiler.CompileWithDeniedFeatures(p.parseResult.Value, featureFlags, deniedFeatures)
 }
 
 func Compile(source string) (VarsEncoder, CompiledProgram, error) {

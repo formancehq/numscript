@@ -82,6 +82,12 @@ type (
 		FlagName flags.FeatureFlag
 	}
 
+	// DeniedFeature is reported when the script uses a feature the host denied.
+	DeniedFeature struct {
+		parser.Range
+		FlagName flags.FeatureFlag
+	}
+
 	// InvalidFeature is reported when a #![feature(..)] declaration names a flag
 	// that doesn't exist.
 	InvalidFeature struct {
@@ -132,6 +138,7 @@ func (CannotStoreScopedAccountInMeta) compileError() {}
 func (InvalidScopedAccountPosition) compileError()   {}
 func (FeatureNotImplemented) compileError()          {}
 func (ExperimentalFeature) compileError()            {}
+func (DeniedFeature) compileError()                  {}
 func (InvalidFeature) compileError()                 {}
 func (UnsupportedNode) compileError()                {}
 func (CapacityExceeded) compileError()               {}
@@ -164,6 +171,9 @@ func (InvalidScopedAccountPosition) Error() string {
 func (e ExperimentalFeature) Error() string {
 	return fmt.Sprintf("this feature is experimental. You need the '%s' feature flag to enable it", e.FlagName)
 }
+func (e DeniedFeature) Error() string {
+	return fmt.Sprintf("the host has disabled the '%s' feature", e.FlagName)
+}
 func (e InvalidFeature) Error() string {
 	return fmt.Sprintf("Invalid feature: %s", e.Feature)
 }
@@ -185,6 +195,7 @@ var (
 	_ CompilerError = (*InvalidScopedAccountPosition)(nil)
 	_ CompilerError = (*FeatureNotImplemented)(nil)
 	_ CompilerError = (*ExperimentalFeature)(nil)
+	_ CompilerError = (*DeniedFeature)(nil)
 	_ CompilerError = (*InvalidFeature)(nil)
 	_ CompilerError = (*UnsupportedNode)(nil)
 	_ CompilerError = (*CapacityExceeded)(nil)
