@@ -139,10 +139,17 @@ type Result struct {
 }
 
 func Check(program parser.Program) Result {
+	return CheckWithVisitor(program, nil)
+}
+
+// CheckWithVisitor also visits sources, destinations, and function calls,
+// including branches the compiler may skip when emitting bytecode.
+func CheckWithVisitor(program parser.Program, visit func(parser.Ranged)) Result {
 	c := checker{
 		exprTypes: map[parser.ValueExpr]Type{},
 		varTypes:  map[string]Type{},
 		declared:  map[string]struct{}{},
+		visit:     visit,
 	}
 	c.checkProgram(program)
 	return Result{ExprTypes: c.exprTypes, VarTypes: c.varTypes, Errors: c.errors}
@@ -153,6 +160,7 @@ type checker struct {
 	varTypes  map[string]Type
 	declared  map[string]struct{}
 	errors    []Error
+	visit     func(parser.Ranged)
 }
 
 func (c *checker) push(rng parser.Range, kind ErrorKind) {
@@ -217,6 +225,9 @@ func (c *checker) checkSource(source parser.Source) {
 	if source == nil {
 		return
 	}
+	if c.visit != nil {
+		c.visit(source)
+	}
 	switch source := source.(type) {
 	case *parser.SourceAccount:
 		c.checkExpr(source.ValueExpr, TypeAccount)
@@ -260,6 +271,9 @@ func (c *checker) checkSource(source parser.Source) {
 func (c *checker) checkDestination(destination parser.Destination) {
 	if destination == nil {
 		return
+	}
+	if c.visit != nil {
+		c.visit(destination)
 	}
 	switch destination := destination.(type) {
 	case *parser.DestinationAccount:
@@ -412,6 +426,10 @@ func (c *checker) checkFnCall(fnCall *parser.FnCall) Type {
 }
 
 func (c *checker) checkFnCallArity(fnCall *parser.FnCall) {
+	if c.visit != nil {
+		c.visit(fnCall)
+	}
+
 	var validArgs []parser.ValueExpr
 	for _, arg := range fnCall.Args {
 		if arg != nil {

@@ -16,7 +16,7 @@ import (
 func TestE2E_RejectsUnboundVariable(t *testing.T) {
 	parsed := parser.Parse(`send [C 10] (source = $undeclared destination = @d)`)
 	require.Empty(t, parsed.Errors)
-	_, cErr := compileProgramToIR(parsed.Value, nil)
+	_, cErr := compileProgramToIR(parsed.Value, Options{})
 	require.IsType(t, TypeError{}, cErr)
 	require.IsType(t, typecheck.UnboundVariable{}, cErr.(TypeError).Kind)
 }
@@ -24,7 +24,7 @@ func TestE2E_RejectsUnboundVariable(t *testing.T) {
 func TestE2E_RejectsTypeMismatch(t *testing.T) {
 	parsed := parser.Parse(`vars { string $s } send [C 10] (source = $s destination = @d)`)
 	require.Empty(t, parsed.Errors)
-	_, cErr := compileProgramToIR(parsed.Value, nil)
+	_, cErr := compileProgramToIR(parsed.Value, Options{})
 	require.IsType(t, TypeError{}, cErr)
 	require.IsType(t, typecheck.TypeMismatch{}, cErr.(TypeError).Kind)
 }
@@ -40,7 +40,7 @@ func TestE2E_RejectsMetaOutsideVarOrigin(t *testing.T) {
 		send [C $n] (source = @world destination = @d)
 	`)
 	require.Empty(t, parsed.Errors)
-	_, cErr := compileProgramToIR(parsed.Value, nil)
+	_, cErr := compileProgramToIR(parsed.Value, Options{})
 	require.IsType(t, InvalidMetaPosition{}, cErr)
 }
 
@@ -52,7 +52,7 @@ func TestE2E_RejectsNonCastableInterpVar(t *testing.T) {
 		set_tx_meta("k", @acc:$m)
 	`)
 	require.Empty(t, parsed.Errors)
-	_, cErr := compileProgramToIR(parsed.Value, nil)
+	_, cErr := compileProgramToIR(parsed.Value, Options{})
 	require.IsType(t, CannotCastToString{}, cErr)
 	require.Equal(t, typecheck.TypeMonetary, cErr.(CannotCastToString).Type)
 }
@@ -68,7 +68,7 @@ func TestE2E_AllotmentDuplicateRemaining(t *testing.T) {
 		)
 	`)
 	require.Empty(t, parsed.Errors)
-	_, cErr := compileProgramToIR(parsed.Value, nil)
+	_, cErr := compileProgramToIR(parsed.Value, Options{})
 	require.IsType(t, DuplicateRemaining{}, cErr)
 }
 
@@ -122,13 +122,13 @@ func TestFeatureFlagGating(t *testing.T) {
 			parsed := parser.Parse(tc.src)
 			require.Empty(t, parsed.Errors)
 
-			_, cErr := compileProgramToIR(parsed.Value, nil)
+			_, cErr := compileProgramToIR(parsed.Value, Options{})
 			require.IsType(t, ExperimentalFeature{}, cErr)
 			require.Equal(t, tc.flag, cErr.(ExperimentalFeature).FlagName)
 
 			// with the flag on, whatever comes back must not be about the flag
 			// (scaling still hits FeatureNotImplemented)
-			_, cErr = compileProgramToIR(parsed.Value, map[string]struct{}{tc.flag: {}})
+			_, cErr = compileProgramToIR(parsed.Value, Options{FeatureFlags: map[string]struct{}{tc.flag: {}}})
 			_, stillGated := cErr.(ExperimentalFeature)
 			require.False(t, stillGated, "still gated with the flag on: %v", cErr)
 		})
@@ -142,7 +142,7 @@ func TestFnCallAsVarOriginIsNotMidScript(t *testing.T) {
 		send $m (source = @world destination = @d)
 	`)
 	require.Empty(t, parsed.Errors)
-	_, cErr := compileProgramToIR(parsed.Value, nil)
+	_, cErr := compileProgramToIR(parsed.Value, Options{})
 	require.Nil(t, cErr)
 }
 
@@ -156,7 +156,7 @@ func TestInSourceFeatureDeclaration(t *testing.T) {
 		)
 	`)
 	require.Empty(t, parsed.Errors)
-	_, cErr := compileProgramToIR(parsed.Value, nil)
+	_, cErr := compileProgramToIR(parsed.Value, Options{})
 	require.Nil(t, cErr)
 }
 
@@ -166,7 +166,7 @@ func TestInSourceFeatureDeclarationRejectsUnknownFlag(t *testing.T) {
 		send [C 10] (source = @world destination = @d)
 	`)
 	require.Empty(t, parsed.Errors)
-	_, cErr := compileProgramToIR(parsed.Value, nil)
+	_, cErr := compileProgramToIR(parsed.Value, Options{})
 	require.IsType(t, InvalidFeature{}, cErr)
 	require.Equal(t, "not-a-flag", cErr.(InvalidFeature).Feature)
 }

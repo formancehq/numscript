@@ -210,6 +210,7 @@ type (
 	CompilerCannotCastToString             = compiler.CannotCastToString
 	CompilerCannotStoreScopedAccountInMeta = compiler.CannotStoreScopedAccountInMeta
 	CompilerExperimentalFeature            = compiler.ExperimentalFeature
+	CompilerDeniedFeature                  = compiler.DeniedFeature
 	CompilerInvalidFeature                 = compiler.InvalidFeature
 )
 
@@ -254,22 +255,34 @@ var NewVm = vm.NewVm
 
 var DecodeVars = vm.DecodeVars
 
+// CompileOptions controls the feature flags used during compilation.
+type CompileOptions struct {
+	// FeatureFlags enables features in addition to those enabled by the script.
+	FeatureFlags map[string]struct{}
+
+	// DeniedFeatureFlags forbids use of compiler-gated features, even when
+	// FeatureFlags or the script enables them. Compilation returns a
+	// CompilerDeniedFeature when the script uses a denied feature.
+	DeniedFeatureFlags map[string]struct{}
+}
+
 func (p ParseResult) Compile() (VarsEncoder, CompiledProgram, error) {
 	return p.CompileWithFeatureFlags(nil)
 }
 
-// CompileWithFeatureFlags compiles the program, rejecting any construct gated
-// behind an experimental feature flag that isn't in featureFlags.
+// CompileWithFeatureFlags compiles the program with experimental features
+// enabled by featureFlags or by the script.
 func (p ParseResult) CompileWithFeatureFlags(featureFlags map[string]struct{}) (VarsEncoder, CompiledProgram, error) {
+	return p.CompileWithOptions(CompileOptions{FeatureFlags: featureFlags})
+}
+
+// CompileWithOptions compiles the parsed script using the host's feature policy.
+func (p ParseResult) CompileWithOptions(options CompileOptions) (VarsEncoder, CompiledProgram, error) {
 	if len(p.parseResult.Errors) != 0 {
 		return VarsEncoder{}, CompiledProgram{}, p.parseResult.Errors[0]
 	}
 
-	if featureFlags == nil {
-		featureFlags = make(map[string]struct{})
-	}
-
-	return compiler.Compile(p.parseResult.Value, featureFlags)
+	return compiler.CompileWithOptions(p.parseResult.Value, compiler.Options(options))
 }
 
 func Compile(source string) (VarsEncoder, CompiledProgram, error) {
@@ -278,6 +291,11 @@ func Compile(source string) (VarsEncoder, CompiledProgram, error) {
 
 func CompileWithFeatureFlags(source string, featureFlags map[string]struct{}) (VarsEncoder, CompiledProgram, error) {
 	return Parse(source).CompileWithFeatureFlags(featureFlags)
+}
+
+// CompileWithOptions parses and compiles source using the host's feature policy.
+func CompileWithOptions(source string, options CompileOptions) (VarsEncoder, CompiledProgram, error) {
+	return Parse(source).CompileWithOptions(options)
 }
 
 var DecodeCompiledProgram = vm.DecodeProgram

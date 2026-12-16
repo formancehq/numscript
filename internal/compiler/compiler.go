@@ -15,13 +15,17 @@ import (
 
 // Compile lowers a parsed program to the VarsEncoder that turns a json var
 // payload into the vm.Vars the program expects, plus the vm.Program itself.
-//
-// featureFlags is the set of experimental features the host allows; a construct
-// gated behind a flag that isn't in the set fails compilation. As in
-// interpreter.RunProgram, the script's own #![feature(..)] declarations are
-// unioned in.
 func Compile(program parser.Program, featureFlags map[string]struct{}) (VarsEncoder, vm.Program, error) {
-	compiled, cErr := compileProgramToIR(program, featureFlags)
+	return CompileWithOptions(program, Options{FeatureFlags: featureFlags})
+}
+
+type Options struct {
+	FeatureFlags       map[string]struct{}
+	DeniedFeatureFlags map[string]struct{}
+}
+
+func CompileWithOptions(program parser.Program, options Options) (VarsEncoder, vm.Program, error) {
+	compiled, cErr := compileProgramToIR(program, options)
 	if cErr != nil {
 		return VarsEncoder{}, vm.Program{}, cErr
 	}
@@ -65,11 +69,29 @@ type state struct {
 // register, so the comparison is compiled, not built in.
 const worldAccount = "world"
 
-func (st *state) checkFeatureFlag(rng parser.Range, flag flags.FeatureFlag) CompilerError {
+func featureFlagFor(node parser.Ranged) flags.FeatureFlag {
+	switch node := node.(type) {
+	case *parser.FnCall:
+		switch node.Caller.Name {
+		case builtins.Scoped:
+			return flags.ExperimentalScopedFunction
+		case builtins.Overdraft:
+			return flags.ExperimentalOverdraftFunctionFeatureFlag
+		}
+	case *parser.SourceOneof, *parser.DestinationOneof:
+		return flags.ExperimentalOneofFeatureFlag
+	case *parser.SourceWithScaling:
+		return flags.AssetScaling
+	}
+	return ""
+}
+
+func (st *state) checkFeatureFlag(node parser.Ranged) CompilerError {
+	flag := featureFlagFor(node)
 	if _, ok := st.featureFlags[flag]; ok {
 		return nil
 	}
-	return ExperimentalFeature{Range: rng, FlagName: flag}
+	return ExperimentalFeature{Range: node.GetRange(), FlagName: flag}
 }
 
 // pushInstructionWithDestErr is PushWithDest in the shape compileExpr returns.
@@ -513,7 +535,7 @@ func (st *state) compileMonetaryFnCall(expr *parser.FnCall) (monetaryValue, Comp
 		return monetaryValue{Asset: assetReg, Amount: balReg}, nil
 
 	case builtins.Overdraft:
-		if err := st.checkFeatureFlag(expr.Range, flags.ExperimentalOverdraftFunctionFeatureFlag); err != nil {
+		if err := st.checkFeatureFlag(expr); err != nil {
 			return monetaryValue{}, err
 		}
 		acc, err := st.compileAccountExpr(expr.Args[0])
@@ -577,7 +599,7 @@ func (st *state) compileAccountExpr(expr parser.ValueExpr) (accountValue, Compil
 // compileScopedFnCall compiles a scoped(account, scope) call into the (name,
 // scope) pair.
 func (st *state) compileScopedFnCall(expr *parser.FnCall) (accountValue, CompilerError) {
-	if err := st.checkFeatureFlag(expr.Range, flags.ExperimentalScopedFunction); err != nil {
+	if err := st.checkFeatureFlag(expr); err != nil {
 		return accountValue{}, err
 	}
 
@@ -860,7 +882,7 @@ func (st *state) compileSource(
 		return inorderTotalReg, nil
 
 	case *parser.SourceOneof:
-		if err := st.checkFeatureFlag(src.GetRange(), flags.ExperimentalOneofFeatureFlag); err != nil {
+		if err := st.checkFeatureFlag(src); err != nil {
 			return 0, err
 		}
 
@@ -945,7 +967,7 @@ func (st *state) compileSource(
 		return *capReg, nil
 
 	case *parser.SourceWithScaling:
-		if err := st.checkFeatureFlag(src.GetRange(), flags.AssetScaling); err != nil {
+		if err := st.checkFeatureFlag(src); err != nil {
 			return 0, err
 		}
 		return 0, FeatureNotImplemented{Range: src.GetRange(), Feature: "scaling"}
@@ -1003,7 +1025,7 @@ func (st *state) compileDestination(
 		return nil
 
 	case *parser.DestinationOneof:
-		if err := st.checkFeatureFlag(dest.GetRange(), flags.ExperimentalOneofFeatureFlag); err != nil {
+		if err := st.checkFeatureFlag(dest); err != nil {
 			return err
 		}
 
@@ -1303,13 +1325,24 @@ func (st *state) compileMetaValue(expr parser.ValueExpr) (ir.Reg, CompilerError)
 	}
 }
 
-func compileProgramToIR(program parser.Program, featureFlags map[string]struct{}) (compiledProgramIR, CompilerError) {
-	tc := typecheck.Check(program)
+func compileProgramToIR(program parser.Program, options Options) (compiledProgramIR, CompilerError) {
+	var visit func(parser.Ranged)
+	var deniedFeature CompilerError
+	if len(options.DeniedFeatureFlags) > 0 {
+		visit = func(node parser.Ranged) {
+			if flag := featureFlagFor(node); deniedFeature == nil && flag != "" {
+				if _, denied := options.DeniedFeatureFlags[flag]; denied {
+					deniedFeature = DeniedFeature{Range: node.GetRange(), FlagName: flag}
+				}
+			}
+		}
+	}
+	tc := typecheck.CheckWithVisitor(program, visit)
 	if len(tc.Errors) > 0 {
 		return compiledProgramIR{}, TypeError{Range: tc.Errors[0].Range, Kind: tc.Errors[0].Kind}
 	}
 
-	flagSet := maps.Clone(featureFlags)
+	flagSet := maps.Clone(options.FeatureFlags)
 	if flagSet == nil {
 		flagSet = make(map[string]struct{}, len(program.Flags))
 	}
@@ -1318,6 +1351,9 @@ func compileProgramToIR(program parser.Program, featureFlags map[string]struct{}
 			return compiledProgramIR{}, InvalidFeature{Range: flag.Range, Feature: flag.String}
 		}
 		flagSet[flag.String] = struct{}{}
+	}
+	if deniedFeature != nil {
+		return compiledProgramIR{}, deniedFeature
 	}
 
 	st := state{vars: map[string]value{}, exprTypes: tc.ExprTypes, featureFlags: flagSet}

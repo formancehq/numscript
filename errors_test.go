@@ -492,6 +492,79 @@ func TestCompilerErrorsAreClassifiable(t *testing.T) {
 	}
 }
 
+func TestCompileWithOptionsDeniesScoped(t *testing.T) {
+	const scopedFlag = "experimental-scoped-function"
+	cases := []struct {
+		name      string
+		source    string
+		hostFlags map[string]struct{}
+		wantLine  int
+	}{
+		{
+			name: "variable origin enabled by script",
+			source: `#![feature("experimental-scoped-function")]
+vars { account $s = scoped(@src, "reserve") }`,
+			wantLine: 1,
+		},
+		{
+			name:      "variable origin enabled by host",
+			source:    `vars { account $s = scoped(@src, "reserve") }`,
+			hostFlags: map[string]struct{}{scopedFlag: {}},
+			wantLine:  0,
+		},
+		{
+			name: "oneof fallback enabled by host and script",
+			source: `#![feature("experimental-scoped-function")]
+send [USD 10] (
+  source = oneof {
+    @world
+    scoped(@src, "reserve")
+  }
+  destination = @dst
+)`,
+			hostFlags: map[string]struct{}{flags.ExperimentalOneofFeatureFlag: {}, scopedFlag: {}},
+			wantLine:  4,
+		},
+		{
+			name: "oneof fallback skipped during uncapped lowering",
+			source: `send [USD *] (
+  source = oneof {
+    @first
+    scoped(@src, "reserve")
+  }
+  destination = @dst
+)`,
+			hostFlags: map[string]struct{}{flags.ExperimentalOneofFeatureFlag: {}},
+			wantLine:  3,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			parsed := numscript.Parse(tc.source)
+			_, _, err := parsed.CompileWithOptions(numscript.CompileOptions{
+				FeatureFlags:       tc.hostFlags,
+				DeniedFeatureFlags: map[string]struct{}{scopedFlag: {}},
+			})
+			e := requireAs[numscript.CompilerDeniedFeature](t, err)
+			require.Equal(t, scopedFlag, e.FlagName)
+			require.Equal(t, tc.wantLine, e.GetRange().Start.Line)
+
+			_, _, err = numscript.CompileWithFeatureFlags(tc.source, tc.hostFlags)
+			require.NoError(t, err)
+		})
+	}
+}
+
+func TestCompileWithOptionsAllowsUnusedDeniedFeature(t *testing.T) {
+	source := `#![feature("experimental-scoped-function")]
+set_tx_meta("description", "scoped(@src, reserve)")`
+	_, _, err := numscript.CompileWithOptions(source, numscript.CompileOptions{
+		DeniedFeatureFlags: map[string]struct{}{"experimental-scoped-function": {}},
+	})
+	require.NoError(t, err)
+}
+
 // repeatScript renders header, then line formatted with each index in [0, n).
 func repeatScript(header func(n int) string, line string, n int) string {
 	var b strings.Builder

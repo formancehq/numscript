@@ -13,7 +13,7 @@ func getCompiledOutput(t *testing.T, source string) string {
 	t.Helper()
 	program := parser.Parse(source)
 	require.Empty(t, program.Errors)
-	compiled, err := compileProgramToIR(program.Value, nil)
+	compiled, err := compileProgramToIR(program.Value, Options{})
 	require.Nil(t, err)
 
 	out := "\n" + ir.Dump(compiled.instructions)
