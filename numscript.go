@@ -276,6 +276,10 @@ func (p ParseResult) CompileWithFeatureFlags(featureFlags map[string]struct{}) (
 // CompileWithDeniedFeatures is CompileWithFeatureFlags, but fails with
 // CompilerDeniedFeature when the script uses a feature in deniedFeatures, even
 // if featureFlags or the script enable it.
+//
+// The check covers only code the compiler lowers. A denied feature that appears
+// only in dead code, such as a fallback branch of an uncapped oneof, is not
+// reported: it never reaches the bytecode, so it can never run.
 func (p ParseResult) CompileWithDeniedFeatures(featureFlags, deniedFeatures map[string]struct{}) (VarsEncoder, CompiledProgram, error) {
 	if len(p.parseResult.Errors) != 0 {
 		return VarsEncoder{}, CompiledProgram{}, p.parseResult.Errors[0]

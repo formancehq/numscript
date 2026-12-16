@@ -27,6 +27,10 @@ func Compile(program parser.Program, featureFlags map[string]struct{}) (VarsEnco
 // CompileWithDeniedFeatures is Compile, but fails with DeniedFeature when the
 // script uses a feature in deniedFeatures, even if featureFlags or the script
 // enable it.
+//
+// The check covers only code the compiler lowers. A denied feature that appears
+// only in dead code, such as a fallback branch of an uncapped oneof, is not
+// reported: it never reaches the bytecode, so it can never run.
 func CompileWithDeniedFeatures(program parser.Program, featureFlags, deniedFeatures map[string]struct{}) (VarsEncoder, vm.Program, error) {
 	compiled, cErr := compileProgramToIRWithDeniedFeatures(program, featureFlags, deniedFeatures)
 	if cErr != nil {
