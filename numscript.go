@@ -214,6 +214,10 @@ type (
 	CompilerInvalidFeature                 = compiler.InvalidFeature
 )
 
+// CompilerInvalidDeniedFeature reports an unsupported flag in the host's
+// DeniedFeatureFlags. Its Range is zero because the flag comes from the host.
+type CompilerInvalidDeniedFeature = compiler.InvalidDeniedFeature
+
 // CompilerCapacityExceeded reports a script that exceeds a capacity bound of
 // the bytecode encoding. It is deterministic: the same script always fails the
 // same way. Its Range is the zero range, since the bound applies to the program
@@ -263,6 +267,7 @@ type CompileOptions struct {
 	// DeniedFeatureFlags forbids use of compiler-gated features, even when
 	// FeatureFlags or the script enables them. Compilation returns a
 	// CompilerDeniedFeature when the script uses a denied feature.
+	// An unsupported flag returns CompilerInvalidDeniedFeature.
 	DeniedFeatureFlags map[string]struct{}
 }
 

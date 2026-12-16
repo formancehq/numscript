@@ -565,6 +565,29 @@ set_tx_meta("description", "scoped(@src, reserve)")`
 	require.NoError(t, err)
 }
 
+func TestCompileWithOptionsRejectsInvalidDeniedFeatureFlags(t *testing.T) {
+	source := `#![feature("experimental-scoped-function")]
+vars { account $s = scoped(@src, "reserve") }`
+
+	for _, flag := range []string{"experimental-scoped", flags.ExperimentalAccountInterpolationFlag, ""} {
+		t.Run(flag, func(t *testing.T) {
+			_, _, err := numscript.CompileWithOptions(source, numscript.CompileOptions{
+				DeniedFeatureFlags: map[string]struct{}{flag: {}},
+			})
+			require.Equal(t, flag, requireAs[numscript.CompilerInvalidDeniedFeature](t, err).FlagName)
+		})
+	}
+}
+
+func TestCompileWithOptionsDeniesOverdraft(t *testing.T) {
+	flag := flags.ExperimentalOverdraftFunctionFeatureFlag
+	_, _, err := numscript.CompileWithOptions(`vars { monetary $limit = overdraft(@src, USD) }`, numscript.CompileOptions{
+		FeatureFlags:       map[string]struct{}{flag: {}},
+		DeniedFeatureFlags: map[string]struct{}{flag: {}},
+	})
+	require.Equal(t, flag, requireAs[numscript.CompilerDeniedFeature](t, err).FlagName)
+}
+
 // repeatScript renders header, then line formatted with each index in [0, n).
 func repeatScript(header func(n int) string, line string, n int) string {
 	var b strings.Builder

@@ -86,6 +86,18 @@ func featureFlagFor(node parser.Ranged) flags.FeatureFlag {
 	return ""
 }
 
+func canDenyFeature(flag flags.FeatureFlag) bool {
+	switch flag {
+	case flags.ExperimentalScopedFunction,
+		flags.ExperimentalOverdraftFunctionFeatureFlag,
+		flags.ExperimentalOneofFeatureFlag,
+		flags.AssetScaling:
+		return true
+	default:
+		return false
+	}
+}
+
 func (st *state) checkFeatureFlag(node parser.Ranged) CompilerError {
 	flag := featureFlagFor(node)
 	if _, ok := st.featureFlags[flag]; ok {
@@ -1329,6 +1341,11 @@ func compileProgramToIR(program parser.Program, options Options) (compiledProgra
 	var visit func(parser.Ranged)
 	var deniedFeature CompilerError
 	if len(options.DeniedFeatureFlags) > 0 {
+		for _, flag := range slices.Sorted(maps.Keys(options.DeniedFeatureFlags)) {
+			if !canDenyFeature(flag) {
+				return compiledProgramIR{}, InvalidDeniedFeature{FlagName: flag}
+			}
+		}
 		visit = func(node parser.Ranged) {
 			if flag := featureFlagFor(node); deniedFeature == nil && flag != "" {
 				if _, denied := options.DeniedFeatureFlags[flag]; denied {

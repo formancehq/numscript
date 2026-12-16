@@ -9,6 +9,8 @@ Use `numscript.CompileWithOptions` to set feature flags for compilation. If you 
 
 Both sets use flag names as map keys. The zero value of `CompileOptions` gives the same behavior as `Compile`. A declaration of a denied flag can appear in the script as long as the script does not use the feature.
 
+The compiler accepts `experimental-scoped-function`, `experimental-overdraft-function`, `experimental-oneof`, and `experimental-asset-scaling` in `DeniedFeatureFlags`. Any other key returns `numscript.CompilerInvalidDeniedFeature` with the rejected `FlagName`.
+
 To forbid `scoped()` in Ledger, compile the script at admission with this option.
 
 ```go
