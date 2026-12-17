@@ -89,6 +89,7 @@ type (
 	MetaStr     struct{}
 	MetaInt     struct{}
 	MetaPortion struct{}
+	MetaBool    struct{}
 )
 
 type (

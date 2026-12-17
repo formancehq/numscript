@@ -19,9 +19,12 @@ valueExpr:
 	| NUMBER														# numberLiteral
 	| PERCENTAGE_PORTION_LITERAL									# percentagePortionLiteral
 	| monetaryLit													# monetaryLiteral
-	| op=MINUS valueExpr					# prefixExpr
+	| op = (MINUS | BANG) valueExpr								# prefixExpr
 	| left = valueExpr op = DIV right = valueExpr					# infixExpr
 	| left = valueExpr op = (PLUS | MINUS) right = valueExpr		# infixExpr
+	| left = valueExpr op = (EQEQ | NOTEQ) right = valueExpr		# infixExpr
+	| left = valueExpr op = AND right = valueExpr					# infixExpr
+	| left = valueExpr op = OR right = valueExpr					# infixExpr
 	| LPARENS valueExpr RPARENS										# parenthesizedExpr
 	| functionCall													# application;
 

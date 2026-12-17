@@ -1019,6 +1019,7 @@ func TestIRMetaTypes(t *testing.T) {
 		for _, read := range []string{
 			`  $v = meta<int>($acc, $key)`,
 			`  $v = meta<portion>($acc, $key)`,
+			`  $v = meta<bool>($acc, $key)`,
 			`  [$a, $n] = meta_monetary($acc, $key)`,
 		} {
 			execErr := runIRExpectingError(t, `

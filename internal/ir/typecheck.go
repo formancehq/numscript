@@ -233,6 +233,8 @@ func metaRegType(t MetaType) (regType, error) {
 		return regInt, nil
 	case MetaPortion:
 		return regPortion, nil
+	case MetaBool:
+		return regBool, nil
 	default:
 		return 0, fmt.Errorf("bytecode typechecker: unknown meta type %T", t)
 	}

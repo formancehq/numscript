@@ -1,0 +1,14 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "featureFlags": ["experimental-bool"],
+  "testCases": [
+    {
+      "it": "does not evaluate the right operand when the left one decides",
+      "variables": { "t": "true", "f": "false", "zero": "0" },
+      "expect.txMetadata": [
+        { "key": "and", "value": "false" },
+        { "key": "or", "value": "true" }
+      ]
+    }
+  ]
+}
