@@ -266,3 +266,63 @@ func TestRunAcceptsScientificNotationBeyond256Bits(t *testing.T) {
 	require.Len(t, env.Value.Postings, 1)
 	require.Equal(t, expected, env.Value.Postings[0].Amount.String())
 }
+
+// ---- Columns ------------------------------------------------------------------
+
+// checkRange returns the range of the single diagnostic Check reports.
+func checkRange(t *testing.T, source string) testRange {
+	t.Helper()
+
+	var env checkEnvelope
+	require.NoError(t, json.Unmarshal(wasmbinding.Check(source), &env))
+	require.Len(t, env.Diagnostics, 1)
+
+	r := env.Diagnostics[0].Range
+
+	return testRange{
+		Start: testPosition{Line: r.Start.Line, Character: r.Start.Character},
+		End:   testPosition{Line: r.End.Line, Character: r.End.Character},
+	}
+}
+
+func TestCheckCountsColumnsInUTF16Units(t *testing.T) {
+	// The emoji is one code point but two UTF-16 units, so `$dest` starts at
+	// UTF-16 column 25 (code-point column 24).
+	src := "send [COIN 10] (\n source = @world\n  /* 😀 */ destination = $dest\n)"
+
+	require.Equal(t, testRange{
+		Start: testPosition{Line: 2, Character: 25},
+		End:   testPosition{Line: 2, Character: 30},
+	}, checkRange(t, src))
+}
+
+func TestCheckEndsANonASCIITokenAfterItsLastCharacter(t *testing.T) {
+	// `"café"` is 6 characters but 7 bytes: the range ends after the closing
+	// quote, not one column further.
+	src := "send [COIN \"café\"] (\n source = @world\n destination = @dest\n)"
+
+	require.Equal(t, testRange{
+		Start: testPosition{Line: 0, Character: 11},
+		End:   testPosition{Line: 0, Character: 17},
+	}, checkRange(t, src))
+}
+
+func TestRunErrorRangeCountsColumnsInUTF16Units(t *testing.T) {
+	out := wasmbinding.Run([]byte(`{
+		"script": "send [COIN 10] (\n /* 😀 */ source = @alice\n destination = @dest\n)",
+		"variables": {},
+		"balances": {},
+		"metadata": {},
+		"featureFlags": []
+	}`))
+
+	var env runEnvelope
+	require.NoError(t, json.Unmarshal(out, &env))
+	require.False(t, env.Ok)
+
+	// `@alice` starts at code-point column 18, UTF-16 column 19.
+	require.Equal(t, &testRange{
+		Start: testPosition{Line: 1, Character: 19},
+		End:   testPosition{Line: 1, Character: 25},
+	}, env.Range)
+}

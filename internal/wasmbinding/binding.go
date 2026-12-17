@@ -15,6 +15,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/big"
+	"strings"
+	"unicode/utf16"
 
 	"github.com/formancehq/numscript"
 	"github.com/formancehq/numscript/internal/analysis"
@@ -46,8 +48,8 @@ type checkEnvelope struct {
 
 // Check runs the full static-analysis pass (parse + type checking) over the
 // given source and returns a JSON envelope of diagnostics. Ranges are 0-based
-// {line, character}, faithful to the Go contract; the TS binding converts them
-// to 1-based Monaco markers. Severities are the LSP-aligned values returned by
+// {line, character}, with characters counted in UTF-16 code units (see
+// toEditorRange); the TS binding converts them to 1-based Monaco markers. Severities are the LSP-aligned values returned by
 // the analysis package verbatim.
 func Check(source string) (out []byte) {
 	defer func() {
@@ -62,14 +64,12 @@ func Check(source string) (out []byte) {
 	}()
 
 	result := analysis.CheckSource(source)
+	lines := strings.Split(source, "\n")
 
 	diagnostics := make([]diagnostic, 0, len(result.Diagnostics))
 	for _, d := range result.Diagnostics {
 		diagnostics = append(diagnostics, diagnostic{
-			Range: rng{
-				Start: position{Line: d.Range.Start.Line, Character: d.Range.Start.Character},
-				End:   position{Line: d.Range.End.Line, Character: d.Range.End.Character},
-			},
+			Range:    toEditorRange(lines, d.Range),
 			Severity: d.Kind.Severity(),
 			Message:  d.Kind.Message(),
 			Id:       d.Id,
@@ -157,7 +157,7 @@ func Run(inputJSON []byte) (out []byte) {
 		// (missing funds, etc.) that the static pass can't catch.
 		r := iErr.GetRange()
 		msg := iErr.Error() + "\n" + r.ShowOnSource(input.Script)
-		return mustMarshal(runEnvelope{Ok: false, Error: msg, Range: errorRange(r)})
+		return mustMarshal(runEnvelope{Ok: false, Error: msg, Range: errorRange(input.Script, r)})
 	}
 
 	value := &runValue{
@@ -181,15 +181,47 @@ func Run(inputJSON []byte) (out []byte) {
 // errorRange converts a runtime error's range for the envelope. Errors that
 // point at no token carry the zero Range, which would otherwise read as "the
 // start of the script": those get no range at all.
-func errorRange(r parser.Range) *rng {
+func errorRange(script string, r parser.Range) *rng {
 	if r == (parser.Range{}) {
 		return nil
 	}
 
-	return &rng{
-		Start: position{Line: r.Start.Line, Character: r.Start.Character},
-		End:   position{Line: r.End.Line, Character: r.End.Character},
+	editorRange := toEditorRange(strings.Split(script, "\n"), r)
+
+	return &editorRange
+}
+
+// toEditorRange converts a parser range, whose characters are Unicode code
+// points, to the UTF-16 code units that editors count in (JavaScript strings,
+// Monaco, and LSP's default position encoding). The two differ only past a
+// character outside the Basic Multilingual Plane, such as an emoji, which is
+// one code point but two UTF-16 units: without this, every such character
+// earlier on the line moves the range one column to the left.
+func toEditorRange(lines []string, r parser.Range) rng {
+	return rng{
+		Start: toEditorPosition(lines, r.Start),
+		End:   toEditorPosition(lines, r.End),
 	}
+}
+
+func toEditorPosition(lines []string, p parser.Position) position {
+	if p.Line < 0 || p.Line >= len(lines) {
+		return position{Line: p.Line, Character: p.Character}
+	}
+
+	units := 0
+	runes := 0
+	for _, r := range lines[p.Line] {
+		if runes == p.Character {
+			break
+		}
+		units += utf16.RuneLen(r)
+		runes++
+	}
+
+	// A position past the end of the line (e.g. an error at end of input)
+	// keeps its overshoot as is.
+	return position{Line: p.Line, Character: units + p.Character - runes}
 }
 
 // toBalances flattens the nested {account: {asset: amount}} object into the
