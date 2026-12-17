@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math/big"
 	"strings"
+	"unicode/utf8"
 
 	antlrParser "github.com/formancehq/numscript/internal/parser/antlrParser"
 	"github.com/formancehq/numscript/internal/utils"
@@ -34,7 +35,9 @@ type ErrorListener struct {
 func (l *ErrorListener) SyntaxError(recognizer antlr.Recognizer, offendingSymbol interface{}, startL, startC int, msg string, e antlr.RecognitionException) {
 	length := 1
 	if token, ok := offendingSymbol.(antlr.Token); ok {
-		length = len(token.GetText())
+		// Columns count characters (ANTLR reads the source as runes), so the
+		// length must too: len() would count bytes and overshoot on non-ASCII.
+		length = utf8.RuneCountInString(token.GetText())
 	}
 	endL := startL
 	endC := startC + length - 1 // -1 so that end character is inside the offending token
@@ -677,7 +680,7 @@ func ctxToRange(ctx antlr.ParserRuleContext) Range {
 			Line: endTk.GetLine() - 1,
 
 			// this is based on the assumption that a token cannot span multiple lines
-			Character: endTk.GetColumn() + len(endTk.GetText()),
+			Character: endTk.GetColumn() + utf8.RuneCountInString(endTk.GetText()),
 		},
 	}
 }
@@ -690,7 +693,7 @@ func tokenToRange(tk antlr.Token) Range {
 		},
 		End: Position{
 			Line:      tk.GetLine() - 1,
-			Character: tk.GetColumn() + len(tk.GetText()),
+			Character: tk.GetColumn() + utf8.RuneCountInString(tk.GetText()),
 		},
 	}
 }
