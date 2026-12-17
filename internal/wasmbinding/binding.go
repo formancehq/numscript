@@ -18,6 +18,7 @@ import (
 
 	"github.com/formancehq/numscript"
 	"github.com/formancehq/numscript/internal/analysis"
+	"github.com/formancehq/numscript/internal/parser"
 )
 
 // ---- Static analysis (check) --------------------------------------------------
@@ -104,13 +105,18 @@ type runEnvelope struct {
 	Ok    bool      `json:"ok"`
 	Value *runValue `json:"value,omitempty"`
 	Error string    `json:"error,omitempty"`
+	// Range is where the error points in the script, in the same 0-based form
+	// as a check diagnostic, so a host can mark it without reading it back out
+	// of the annotated source in Error. Absent when the error points nowhere
+	// (e.g. a variable missing from the input).
+	Range *rng `json:"range,omitempty"`
 }
 
 // Run parses and executes the given script against an in-memory store built
 // entirely from the input (no network). It returns a JSON envelope:
 //
 //	{ "ok": true,  "value": { "postings", "txMeta", "accountsMeta" } }
-//	{ "ok": false, "error": "<message>\n<annotated source>" }
+//	{ "ok": false, "error": "<message>\n<annotated source>", "range"?: {...} }
 func Run(inputJSON []byte) (out []byte) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -149,8 +155,9 @@ func Run(inputJSON []byte) (out []byte) {
 		// Reuse the CLI's annotated-source formatting: the error message
 		// followed by the offending source span. Useful for runtime errors
 		// (missing funds, etc.) that the static pass can't catch.
-		msg := iErr.Error() + "\n" + iErr.GetRange().ShowOnSource(input.Script)
-		return mustMarshal(runEnvelope{Ok: false, Error: msg})
+		r := iErr.GetRange()
+		msg := iErr.Error() + "\n" + r.ShowOnSource(input.Script)
+		return mustMarshal(runEnvelope{Ok: false, Error: msg, Range: errorRange(r)})
 	}
 
 	value := &runValue{
@@ -169,6 +176,20 @@ func Run(inputJSON []byte) (out []byte) {
 	}
 
 	return mustMarshal(runEnvelope{Ok: true, Value: value})
+}
+
+// errorRange converts a runtime error's range for the envelope. Errors that
+// point at no token carry the zero Range, which would otherwise read as "the
+// start of the script": those get no range at all.
+func errorRange(r parser.Range) *rng {
+	if r == (parser.Range{}) {
+		return nil
+	}
+
+	return &rng{
+		Start: position{Line: r.Start.Line, Character: r.Start.Character},
+		End:   position{Line: r.End.Line, Character: r.End.Character},
+	}
 }
 
 // toBalances flattens the nested {account: {asset: amount}} object into the

@@ -76,7 +76,18 @@ type runEnvelope struct {
 			Value   string `json:"value"`
 		} `json:"accountsMeta"`
 	} `json:"value"`
-	Error string `json:"error"`
+	Error string     `json:"error"`
+	Range *testRange `json:"range"`
+}
+
+type testPosition struct {
+	Line      int `json:"line"`
+	Character int `json:"character"`
+}
+
+type testRange struct {
+	Start testPosition `json:"start"`
+	End   testPosition `json:"end"`
 }
 
 func TestRunSimpleSendFromWorld(t *testing.T) {
@@ -152,6 +163,29 @@ func TestRunMissingFundsReturnsAnnotatedError(t *testing.T) {
 	require.NoError(t, json.Unmarshal(out, &env))
 	require.False(t, env.Ok)
 	require.NotEmpty(t, env.Error)
+
+	// The range points at the source that lacks the funds: `@alice`.
+	require.Equal(t, &testRange{
+		Start: testPosition{Line: 1, Character: 10},
+		End:   testPosition{Line: 1, Character: 16},
+	}, env.Range)
+}
+
+func TestRunErrorWithoutPositionHasNoRange(t *testing.T) {
+	out := wasmbinding.Run([]byte(`{
+		"script": "vars { account $dest }\nsend [COIN 10] (\n source = @world\n destination = $dest\n)",
+		"variables": {},
+		"balances": {},
+		"metadata": {},
+		"featureFlags": []
+	}`))
+
+	var env runEnvelope
+	require.NoError(t, json.Unmarshal(out, &env))
+	require.False(t, env.Ok)
+	require.Contains(t, env.Error, "Variable is missing in json: dest")
+	require.Nil(t, env.Range)
+	require.NotContains(t, string(out), `"range"`)
 }
 
 func TestRunInvalidJSONReturnsErrorEnvelope(t *testing.T) {
