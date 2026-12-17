@@ -648,6 +648,37 @@ func (s vmTestStore) GetMetadata(_ context.Context, _, _, _ string) (string, boo
 	return "", false, nil
 }
 
+type metadataVMStore struct {
+	vmTestStore
+	value string
+}
+
+func (s metadataVMStore) GetMetadata(_ context.Context, _, _, _ string) (string, bool, error) {
+	return s.value, true, nil
+}
+
+func TestExecVmValidatesTypedMetadataOrigins(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{"account", "asset", "string"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			encoder, program, err := numscript.Compile(`vars { ` + kind + ` $unused = meta(@cfg, "dest") }
+send [USD 1] (source = @world destination = @treasury)`)
+			require.NoError(t, err)
+			vars, err := encoder.Encode(nil)
+			require.NoError(t, err)
+			_, execErr := numscript.ExecVm(t.Context(), numscript.NewVm(program), &vars, metadataVMStore{value: "bad account"})
+			if kind == "string" {
+				require.NoError(t, execErr)
+			} else {
+				failure := requireAs[numscript.VmBadMetaValueError](t, execErr)
+				require.Equal(t, "cfg", failure.Account)
+				require.Equal(t, "dest", failure.Key)
+			}
+		})
+	}
+}
+
 // ExecVm must report the same contract Run does: postings, tx metadata and
 // account metadata rows — not postings alone.
 func TestExecVmReportsMetadata(t *testing.T) {

@@ -108,6 +108,10 @@ const (
 	// scope (str reg, 0xFF = unscoped)
 	Op_MetaMonetary Opcode = 0x25
 
+	// Same register layout as Op_MetaStr, with validation of the read value.
+	Op_MetaAccount Opcode = 0x26
+	Op_MetaAsset   Opcode = 0x27
+
 	// --- arithmetic & constructors (0x30) ---
 	Op_AddInt Opcode = 0x30
 	Op_SubInt Opcode = 0x31

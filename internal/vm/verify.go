@@ -152,6 +152,8 @@ func instrWords(op byte) int {
 		Op_Save,
 		Op_SetAccountMeta,
 		Op_MetaStr,
+		Op_MetaAccount,
+		Op_MetaAsset,
 		Op_MetaInt,
 		Op_MetaPortion,
 		Op_MetaMonetary,
@@ -503,7 +505,7 @@ func decodeInstr(instr, ext Instruction) (decoded, error) {
 		read(bankStr, instr.B)
 		read(bankStr, instr.C)
 		readOpt(bankStr, ext.A) // scope
-	case Op_MetaStr:
+	case Op_MetaStr, Op_MetaAccount, Op_MetaAsset:
 		read(bankStr, instr.B)
 		read(bankStr, instr.C)
 		readOpt(bankStr, ext.A)

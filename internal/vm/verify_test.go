@@ -28,6 +28,8 @@ func TestVerifyTruncatedMultiWord(t *testing.T) {
 		Op_Save,
 		Op_SetAccountMeta,
 		Op_MetaStr,
+		Op_MetaAccount,
+		Op_MetaAsset,
 		Op_MetaInt,
 		Op_MetaPortion,
 		Op_MetaMonetary,

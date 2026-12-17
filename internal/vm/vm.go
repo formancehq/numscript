@@ -382,7 +382,7 @@ func Exec[S Store](
 			}
 			accountsMeta[key] = stringsRegs[instr.C]
 
-		case Op_MetaStr:
+		case Op_MetaStr, Op_MetaAccount, Op_MetaAsset:
 			instrExt := instrs[pc]
 			pc++
 
@@ -393,6 +393,12 @@ func Exec[S Store](
 			v, err := lookupMeta(ctx, store, stringsRegs[instr.B], scope, stringsRegs[instr.C])
 			if err != nil {
 				return funds.ExecutionResult{}, err
+			}
+			if (Opcode(instr.Opcode) == Op_MetaAccount && !funds.ValidateAccount(v)) ||
+				(Opcode(instr.Opcode) == Op_MetaAsset && !funds.ValidateAsset(v)) {
+				return funds.ExecutionResult{}, BadMetaValueError{
+					Account: stringsRegs[instr.B], Key: stringsRegs[instr.C], Raw: v,
+				}
 			}
 			stringsRegs[instr.A] = v
 

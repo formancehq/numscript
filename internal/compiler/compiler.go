@@ -1468,8 +1468,12 @@ func (st *state) compileMetaVar(decl parser.VarDeclaration, fnCall *parser.FnCal
 
 	var typ ir.MetaType
 	switch decl.Type.Name {
-	case typecheck.TypeString, typecheck.TypeAccount, typecheck.TypeAsset:
+	case typecheck.TypeString:
 		typ = ir.MetaStr{}
+	case typecheck.TypeAccount:
+		typ = ir.MetaAccount{}
+	case typecheck.TypeAsset:
+		typ = ir.MetaAsset{}
 	case typecheck.TypeNumber:
 		typ = ir.MetaInt{}
 	case typecheck.TypePortion:

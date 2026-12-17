@@ -423,6 +423,10 @@ func (t *transformer) transformCall(s *syntax.InstrStmt) (Instr, *Error) {
 		switch typeParam {
 		case "str":
 			typ = MetaStr{}
+		case "account":
+			typ = MetaAccount{}
+		case "asset":
+			typ = MetaAsset{}
 		case "int":
 			typ = MetaInt{}
 		case "portion":

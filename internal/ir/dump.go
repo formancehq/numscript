@@ -138,6 +138,8 @@ func (i MetaMonetary) String() string {
 }
 
 func (MetaStr) String() string     { return "str" }
+func (MetaAccount) String() string { return "account" }
+func (MetaAsset) String() string   { return "asset" }
 func (MetaInt) String() string     { return "int" }
 func (MetaPortion) String() string { return "portion" }
 

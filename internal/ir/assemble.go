@@ -856,11 +856,23 @@ func (a *assembler) emitMeta(opcode vm.Opcode, dest byte, account, key Reg, scop
 }
 
 func (MetaStr) assembleMeta(a *assembler, dest, account, key Reg, scope *Reg) error {
+	return a.emitStringMeta(vm.Op_MetaStr, dest, account, key, scope)
+}
+
+func (MetaAccount) assembleMeta(a *assembler, dest, account, key Reg, scope *Reg) error {
+	return a.emitStringMeta(vm.Op_MetaAccount, dest, account, key, scope)
+}
+
+func (MetaAsset) assembleMeta(a *assembler, dest, account, key Reg, scope *Reg) error {
+	return a.emitStringMeta(vm.Op_MetaAsset, dest, account, key, scope)
+}
+
+func (a *assembler) emitStringMeta(op vm.Opcode, dest, account, key Reg, scope *Reg) error {
 	d, err := a.strReg(dest)
 	if err != nil {
 		return err
 	}
-	return a.emitMeta(vm.Op_MetaStr, d, account, key, scope)
+	return a.emitMeta(op, d, account, key, scope)
 }
 
 func (MetaInt) assembleMeta(a *assembler, dest, account, key Reg, scope *Reg) error {

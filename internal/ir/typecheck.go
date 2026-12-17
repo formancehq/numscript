@@ -227,7 +227,7 @@ func varRegType(t VarType) (regType, error) {
 
 func metaRegType(t MetaType) (regType, error) {
 	switch t.(type) {
-	case MetaStr:
+	case MetaStr, MetaAccount, MetaAsset:
 		return regStr, nil
 	case MetaInt:
 		return regInt, nil

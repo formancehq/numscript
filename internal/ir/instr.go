@@ -87,6 +87,8 @@ type MetaType interface {
 
 type (
 	MetaStr     struct{}
+	MetaAccount struct{}
+	MetaAsset   struct{}
 	MetaInt     struct{}
 	MetaPortion struct{}
 )
