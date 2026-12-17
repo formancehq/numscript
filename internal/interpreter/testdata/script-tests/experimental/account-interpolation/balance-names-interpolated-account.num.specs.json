@@ -1,0 +1,15 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "testCases": [
+    {
+      "it": "reads the balance of the account named by another balance",
+      "balances": [
+        { "account": "acc", "asset": "USD", "amount": 7 },
+        { "account": "acc:7", "asset": "USD", "amount": 30 }
+      ],
+      "expect.postings": [
+        { "source": "acc:7", "destination": "out", "asset": "USD", "amount": 30 }
+      ]
+    }
+  ]
+}

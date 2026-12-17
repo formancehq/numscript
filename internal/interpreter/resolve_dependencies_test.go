@@ -2,6 +2,7 @@ package interpreter_test
 
 import (
 	"context"
+	"errors"
 	"math/big"
 	"testing"
 
@@ -164,6 +165,20 @@ func TestResolveDependenciesCoversRuntime(t *testing.T) {
 				save [USD 10] from @a
 			`,
 			balances: interpreter.Balances{{Account: "a", Asset: "USD", Amount: big.NewInt(100)}},
+		},
+		{
+			name: "balance after debt repayment",
+			src: `
+				send [USD 100] (
+					source = @world
+					destination = @alice
+				)
+				send balance(@alice, USD) (
+					source = @alice
+					destination = @bob
+				)
+			`,
+			balances: interpreter.Balances{{Account: "alice", Asset: "USD", Amount: big.NewInt(-50)}},
 		},
 	}
 
@@ -819,4 +834,27 @@ func TestResolveMultipleMetaKeysAreAllReads(t *testing.T) {
 		{Account: "config", Key: "recipient"}: {},
 		{Account: "config", Key: "fallback"}:  {},
 	}, deps.MetaReads)
+}
+
+type failingBalancesStore struct {
+	interpreter.StaticStore
+	err error
+}
+
+func (s failingBalancesStore) GetBalances(context.Context, interpreter.BalanceQuery) (interpreter.Balances, error) {
+	return nil, s.err
+}
+
+func TestResolveStatementBalanceReadErrors(t *testing.T) {
+	parsed := parser.Parse(`
+		send balance(@alice, USD) (
+			source = @alice
+			destination = @bob
+		)
+	`)
+	require.Empty(t, parsed.Errors)
+
+	storeErr := errors.New("store unavailable")
+	_, err := interpreter.ResolveDependencies(context.Background(), failingBalancesStore{err: storeErr}, nil, parsed.Value)
+	require.Equal(t, interpreter.QueryBalanceError{WrappedError: storeErr}, err)
 }
