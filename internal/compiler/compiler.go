@@ -21,7 +21,18 @@ import (
 // interpreter.RunProgram, the script's own #![feature(..)] declarations are
 // unioned in.
 func Compile(program parser.Program, featureFlags map[string]struct{}) (VarsEncoder, vm.Program, error) {
-	compiled, cErr := compileProgramToIR(program, featureFlags)
+	return CompileWithDeniedFeatures(program, featureFlags, nil)
+}
+
+// CompileWithDeniedFeatures is Compile, but fails with DeniedFeature when the
+// script uses a feature in deniedFeatures, even if featureFlags or the script
+// enable it.
+//
+// The check covers only code the compiler lowers. A denied feature that appears
+// only in dead code, such as a fallback branch of an uncapped oneof, is not
+// reported: it never reaches the bytecode, so it can never run.
+func CompileWithDeniedFeatures(program parser.Program, featureFlags, deniedFeatures map[string]struct{}) (VarsEncoder, vm.Program, error) {
+	compiled, cErr := compileProgramToIRWithDeniedFeatures(program, featureFlags, deniedFeatures)
 	if cErr != nil {
 		return VarsEncoder{}, vm.Program{}, cErr
 	}
@@ -49,6 +60,7 @@ type state struct {
 	vars         map[string]value
 	exprTypes    map[parser.ValueExpr]typecheck.Type
 	featureFlags map[string]struct{}
+	deniedFlags  map[string]struct{}
 	// set by compileSentValue before any source/destination is compiled; nil
 	// until then, so compileCapAmount can't silently assert against register 0.
 	currentAssetReg *ir.Reg
@@ -66,6 +78,9 @@ type state struct {
 const worldAccount = "world"
 
 func (st *state) checkFeatureFlag(rng parser.Range, flag flags.FeatureFlag) CompilerError {
+	if _, denied := st.deniedFlags[flag]; denied {
+		return DeniedFeature{Range: rng, FlagName: flag}
+	}
 	if _, ok := st.featureFlags[flag]; ok {
 		return nil
 	}
@@ -1304,6 +1319,10 @@ func (st *state) compileMetaValue(expr parser.ValueExpr) (ir.Reg, CompilerError)
 }
 
 func compileProgramToIR(program parser.Program, featureFlags map[string]struct{}) (compiledProgramIR, CompilerError) {
+	return compileProgramToIRWithDeniedFeatures(program, featureFlags, nil)
+}
+
+func compileProgramToIRWithDeniedFeatures(program parser.Program, featureFlags, deniedFeatures map[string]struct{}) (compiledProgramIR, CompilerError) {
 	tc := typecheck.Check(program)
 	if len(tc.Errors) > 0 {
 		return compiledProgramIR{}, TypeError{Range: tc.Errors[0].Range, Kind: tc.Errors[0].Kind}
@@ -1320,7 +1339,7 @@ func compileProgramToIR(program parser.Program, featureFlags map[string]struct{}
 		flagSet[flag.String] = struct{}{}
 	}
 
-	st := state{vars: map[string]value{}, exprTypes: tc.ExprTypes, featureFlags: flagSet}
+	st := state{vars: map[string]value{}, exprTypes: tc.ExprTypes, featureFlags: flagSet, deniedFlags: deniedFeatures}
 
 	// loaded once, up front, so that it dominates every pullFromAccount branch
 	// regardless of the jumps those branches sit between

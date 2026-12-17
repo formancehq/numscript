@@ -1,0 +1,10 @@
+vars {
+  monetary $m = balance(@acc, USD)
+  number $n = get_amount($m)
+  monetary $m2 = balance(@acc:$n, USD)
+}
+
+send $m2 (
+  source = @acc:$n
+  destination = @out
+)
