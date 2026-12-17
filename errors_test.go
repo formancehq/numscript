@@ -492,6 +492,61 @@ func TestCompilerErrorsAreClassifiable(t *testing.T) {
 	}
 }
 
+func TestCompileWithDeniedFeatures(t *testing.T) {
+	scoped := flags.ExperimentalScopedFunction
+	denied := map[string]struct{}{scoped: {}}
+	cases := []struct {
+		name      string
+		source    string
+		hostFlags map[string]struct{}
+		wantLine  int
+	}{
+		{
+			name: "enabled by script",
+			source: `#![feature("experimental-scoped-function")]
+vars { account $s = scoped(@src, "reserve") }`,
+			wantLine: 1,
+		},
+		{
+			name:      "enabled by host",
+			source:    `vars { account $s = scoped(@src, "reserve") }`,
+			hostFlags: map[string]struct{}{scoped: {}},
+			wantLine:  0,
+		},
+		{
+			name: "oneof fallback",
+			source: `send [USD 10] (
+  source = oneof {
+    @first
+    scoped(@src, "reserve")
+  }
+  destination = @dst
+)`,
+			hostFlags: map[string]struct{}{flags.ExperimentalOneofFeatureFlag: {}, scoped: {}},
+			wantLine:  3,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, err := numscript.Parse(tc.source).CompileWithDeniedFeatures(tc.hostFlags, denied)
+			e := requireAs[numscript.CompilerDeniedFeature](t, err)
+			require.Equal(t, scoped, e.FlagName)
+			require.Equal(t, tc.wantLine, e.GetRange().Start.Line)
+
+			_, _, err = numscript.CompileWithFeatureFlags(tc.source, tc.hostFlags)
+			require.NoError(t, err)
+		})
+	}
+}
+
+func TestCompileWithDeniedFeaturesAllowsUnusedDeclaration(t *testing.T) {
+	source := `#![feature("experimental-scoped-function")]
+set_tx_meta("k", "v")`
+	_, _, err := numscript.Parse(source).CompileWithDeniedFeatures(nil, map[string]struct{}{flags.ExperimentalScopedFunction: {}})
+	require.NoError(t, err)
+}
+
 // repeatScript renders header, then line formatted with each index in [0, n).
 func repeatScript(header func(n int) string, line string, n int) string {
 	var b strings.Builder
