@@ -1,75 +1,75 @@
 
 [TestShowUnboundVar - 1]
-  0 | send [COIN 10] (
-  1 |   source = $unbound_var
+  1 | send [COIN 10] (
+  2 |   source = $unbound_var
     |            ~~~~~~~~~~~~
-  2 |   destination = @dest
+  3 |   destination = @dest
 
 ---
 
 [TestShowMissingFundsSingleAccount - 1]
-  0 | send [COIN 10] (
-  1 |   source = @a
+  1 | send [COIN 10] (
+  2 |   source = @a
     |            ~~
-  2 |   destination = @dest
+  3 |   destination = @dest
 
 ---
 
 [TestShowMissingFundsInorder - 1]
-  0 | send [COIN 10] (
-  1 |   source = {
+  1 | send [COIN 10] (
+  2 |   source = {
     |            ~
-  2 |     @a
+  3 |     @a
     | ~~~~~~
-  3 |     @b
+  4 |     @b
     | ~~~~~~
-  4 |  }
+  5 |  }
     | ~~
-  5 |   destination = @dest
+  6 |   destination = @dest
 
 ---
 
 [TestShowMissingFundsAllotment - 1]
-  1 |   source = {
-  2 |     1/2 from @a
+  2 |   source = {
+  3 |     1/2 from @a
     |              ~~
-  3 |      remaining from @world
+  4 |      remaining from @world
 
 ---
 
 [TestShowMissingFundsMax - 1]
-  0 | send [COIN 10] (
-  1 |   source = max [COIN 2] from {
+  1 | send [COIN 10] (
+  2 |   source = max [COIN 2] from {
     |            ~~~~~~~~~~~~~~~~~~~
-  2 |     1/2 from @world
+  3 |     1/2 from @world
     | ~~~~~~~~~~~~~~~~~~~
-  3 |     remaining from @world
+  4 |     remaining from @world
     | ~~~~~~~~~~~~~~~~~~~~~~~~~
-  4 |   }
+  5 |   }
     | ~~~
-  5 |   destination = @dest
+  6 |   destination = @dest
 
 ---
 
 [TestShowMetadataNotFound - 1]
-  0 | vars {
-  1 |   number $my_var = meta(@acc, "key")
+  1 | vars {
+  2 |   number $my_var = meta(@acc, "key")
     |                    ~~~~~~~~~~~~~~~~~
-  2 | }
+  3 | }
 
 ---
 
 [TestShowTypeError - 1]
-  0 | send 42 (
+  1 | send 42 (
     |      ~~
-  1 |  source = @a
+  2 |  source = @a
 
 ---
 
 [TestShowInvalidTypeErr - 1]
-  0 | vars {
-  1 |   invalid_t $x
+  1 | vars {
+  2 |   invalid_t $x
     |   ~~~~~~~~~
-  2 | }
+  3 | }
 
 ---

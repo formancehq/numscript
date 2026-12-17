@@ -1,24 +1,24 @@
 
 [TestShowRangeOnSourceSameLine - 1]
-  0 | example error end of line
+  1 | example error end of line
     |         ~~~~~
 ---
 
 [TestShowRangeOnMultilineRanges - 1]
-  0 | example err
+  1 | example err
     |         ~~~
-  1 | or spanning 2 lines
+  2 | or spanning 2 lines
     | ~~
 ---
 
 [TestShowRangeComplex - 1]
-  0 | 
-  1 | example err
+  1 | 
+  2 | example err
     |    ~~~~~~~~
-  2 | or that spans more
+  3 | or that spans more
     | ~~~~~~~~~~~~~~~~~~
-  3 | lines and then other
+  4 | lines and then other
     | ~~~~~
-  4 | words with no error
+  5 | words with no error
 
 ---

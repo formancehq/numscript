@@ -139,7 +139,7 @@ Error: example.num:1:5
 [0mmismatched input '<EOF>' expecting '('
 
 
-  0 | !err
+  1 | !err
     |     ~~~~
 
 ---
@@ -151,7 +151,7 @@ Error: example.num:1:29
 [0mInvalid value received. Expecting value of type `account` (got `"ops!"` instead)
 
 
-  0 | send [USD/2 100] ( source = "ops!" destination = @world)
+  1 | send [USD/2 100] ( source = "ops!" destination = @world)
     |                             ~~~~~~
 
 ---

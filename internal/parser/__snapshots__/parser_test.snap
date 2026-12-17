@@ -2360,18 +2360,18 @@ parser.Program{
 [TestShowErrorLines - 1]
 Got errors while parsing:
 no viable alternative at input 'errdestination'
-  1 |   source = err
-  2 |   destination = ee
+  2 |   source = err
+  3 |   destination = ee
     |   ~~~~~~~~~~
-  3 | )
+  4 | )
 
 missing '(' at ')'
-  2 |   destination = ee
-  3 | )
+  3 |   destination = ee
+  4 | )
     | 
 missing ')' at '<EOF>'
-  2 |   destination = ee
-  3 | )
+  3 |   destination = ee
+  4 | )
     |  ~~~~
 
 ---

@@ -47,8 +47,10 @@ func (r Range) ShowOnSource(source string) string {
 	separator := " | "
 
 	showLine := func(index int, line string) string {
+		// Lines are numbered from 1, as editors and other compilers number
+		// them; index is 0-based.
 		// %3d creates left (whitespace) padding so that the width is at least 3
-		digit := fmt.Sprintf("%3d", index)
+		digit := fmt.Sprintf("%3d", index+1)
 
 		// code line
 		return digit + separator + line + "\n"
