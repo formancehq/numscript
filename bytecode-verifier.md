@@ -110,12 +110,15 @@ bytecode is nearly always the compiler's own.
 
 ### Cost
 
-Definite assignment stores a 136-byte bitset per decoded instruction.
-Each of the four physical banks occupies four 64-bit words. One extra word
-tracks the current asset. At a join, the verifier intersects the sets from
-reachable predecessors with a bitwise AND. Verification time and storage
-are linear in the number of instructions, regardless of how many registers
-are assigned.
+Definite assignment updates one 136-byte bitset in place along straight-line
+code. Each pending jump target holds one extra bitset. If several jumps
+share a target, the verifier intersects their sets with a bitwise AND.
+At the target it merges the saved set with any reachable fallthrough path
+and discards the snapshot.
+
+The number of live bitsets depends on how many distinct jump targets are
+pending at once. The decoded instructions and the control-flow graph used
+for mark balance still take linear space in the size of the program.
 
 ## What keeps it honest
 

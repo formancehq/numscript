@@ -95,6 +95,38 @@ func TestVerifyAssignedOnBothBranchesIsFine(t *testing.T) {
 	})
 }
 
+func TestVerifyPendingJumpTargets(t *testing.T) {
+	write0 := abc(Op_ConstTrue, 0, nilReg, nilReg)
+	write1 := abc(Op_ConstTrue, 1, nilReg, nilReg)
+	read1 := abc(Op_BoolCopy, 0, 1, nilReg)
+	jump := func(delta uint16) Instruction { return bc(Op_Jmp, 0, delta) }
+	branch := func(delta uint16) Instruction { return bc(Op_JmpIfTrue, 0, delta) }
+	for _, c := range []struct {
+		name    string
+		instrs  []Instruction
+		wantErr string
+	}{
+		{"first jump skips write", []Instruction{write0, branch(2), write1, jump(0), read1}, "at instruction 4:"},
+		{"second jump skips write", []Instruction{write0, branch(2), write1, jump(1), jump(0), read1}, "at instruction 5:"},
+		{"both jumps preserve write", []Instruction{write0, write1, branch(2), jump(1), read1, read1}, ""},
+		{"jump skips invalid read", []Instruction{write0, jump(1), read1, write1, read1}, ""},
+		{"crossing targets", []Instruction{write0, branch(2), write1, branch(2), write1, jump(0), read1}, ""},
+		{"crossing targets must preserve older snapshot", []Instruction{write0, branch(2), write1, branch(2), read1, write1, read1}, "at instruction 4:"},
+		{"later target restores its own state", []Instruction{write0, branch(2), write1, branch(2), jump(2), read1, read1}, ""},
+		{"conditional exit keeps fallthrough", []Instruction{write0, branch(65535), read1}, "at instruction 2:"},
+		{"unconditional exit stops fallthrough", []Instruction{write0, jump(65535), read1}, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p := Program{Instructions: c.instrs}
+			if c.wantErr == "" {
+				mustAccept(t, p)
+			} else {
+				requireRejectedWith(t, p, c.wantErr+" bool register 1 read before being assigned")
+			}
+		})
+	}
+}
+
 // A type confusion at the bytecode level shows up as a read of a register that
 // was never written: the bank is part of a register's identity, so string 0 and
 // int 0 are different registers.
