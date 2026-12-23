@@ -33,11 +33,11 @@ type regPool struct {
 	scanning bool
 	curPos   int // current instruction position, set by the assembler driver
 
-	// scanning mode: last instruction position, so far, referencing each Reg
+	// Shared between the scan and allocation passes.
 	lastUse map[Reg]int
+	inputs  map[Reg]inputLoad // nil when the bank cannot overflow
 
 	// allocation mode
-	inputs      map[Reg]inputLoad
 	indexByReg  map[Reg]byte
 	freeList    []byte
 	next        int
@@ -96,11 +96,13 @@ func (b *regPool) index(a *assembler, r Reg) (byte, error) {
 			return 0, err
 		}
 		b.indexByReg[r] = idx
-		if input, ok := b.inputs[r]; ok && input.pos != b.curPos {
-			// A jump can skip this reload. Share it only within this
-			// instruction, then reload again at each subsequent use.
-			a.emitBC(input.op, idx, input.index)
-			b.pendingFree[r] = struct{}{}
+		if b.inputs != nil {
+			if input, ok := b.inputs[r]; ok && input.pos != b.curPos {
+				// A jump can skip this reload. Share it only within this
+				// instruction, then reload again at each subsequent use.
+				a.emitBC(input.op, idx, input.index)
+				b.pendingFree[r] = struct{}{}
+			}
 		}
 	}
 
