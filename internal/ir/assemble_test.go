@@ -250,3 +250,75 @@ func TestAssemble_JmpDelta(t *testing.T) {
 		require.ErrorContains(t, err, "backward jump")
 	})
 }
+
+func TestAssemble_ReloadAfterJump(t *testing.T) {
+	instrs := []Instr{
+		LoadStr{Dest: maxReg + 2, Value: "USD"},
+		SetCurrentAsset{Asset: maxReg + 2},
+	}
+	for i := range maxReg {
+		instrs = append(instrs, LoadVar{Dest: Reg(i), Typ: VarInt{}, Index: i})
+	}
+	// The extra constant displaces the input with the furthest last use.
+	// The jump skips one use of that input, so it must be reloaded again
+	// at the label. Each check needs just one load for both operands.
+	const last = maxReg - 1
+	instrs = append(instrs,
+		LoadInt{Dest: maxReg},
+		ConstBool{Dest: maxReg + 1, Value: true},
+		JmpIfTrue{Cond: maxReg + 1, Target: "end"},
+		CheckEnoughFunds{Got: last, Needed: last},
+	)
+	for i := range last {
+		instrs = append(instrs, CheckEnoughFunds{Got: Reg(i), Needed: Reg(i)})
+	}
+	instrs = append(instrs, LabelMarker{Label: "end"}, CheckEnoughFunds{Got: last, Needed: last})
+	p, err := Assemble(instrs)
+	require.NoError(t, err)
+	require.NoError(t, vm.Verify(p))
+	code := p.Instructions[2+maxReg:]
+	require.Equal(t, vm.NewBC(vm.Op_LoadInt, last, 0), code[0])
+	require.Equal(t, vm.NewBC(vm.Op_JmpIfTrue, 0, last+2), code[2])
+	require.Equal(t, vm.NewBC(vm.Op_LoadVarInt, last, last), code[3])
+	require.Equal(t, vm.Instruction{Opcode: byte(vm.Op_CheckEnoughFunds), A: last, B: last, C: maxReg}, code[4])
+	require.Equal(t, vm.NewBC(vm.Op_LoadVarInt, code[len(code)-1].A, last), code[len(code)-2])
+}
+
+func TestAssemble_ProtectsInputOperands(t *testing.T) {
+	// At the add, only two inputs are reloadable. The one used by the
+	// add has the later last use, but the other must give up its slot.
+	instrs := []Instr{
+		LoadVar{Dest: 0, Typ: VarInt{}, Index: 0},
+		LoadVar{Dest: 1, Typ: VarInt{}, Index: 1},
+	}
+	for i := 2; i < maxReg; i++ {
+		instrs = append(instrs, LoadInt{Dest: Reg(i)})
+	}
+	instrs = append(instrs, BinaryOp{Op: OpAddInt{}, Dest: maxReg, Left: 0, Right: 2})
+	for i := 1; i < maxReg; i++ {
+		instrs = append(instrs, AssertNonNegativeAmount{Amount: Reg(i)})
+	}
+	instrs = append(instrs, AssertNonNegativeAmount{Amount: 0})
+	p, err := Assemble(instrs)
+	require.NoError(t, err)
+	require.NoError(t, vm.Verify(p))
+	require.Equal(t, vm.Instruction{Opcode: byte(vm.Op_AddInt), A: 1, B: 0, C: 2}, p.Instructions[maxReg])
+	require.Equal(t, vm.NewBC(vm.Op_LoadVarInt, 1, 1), p.Instructions[maxReg+1])
+}
+
+func TestAssemble_CannotReloadReassignedInput(t *testing.T) {
+	for _, overwrite := range []Instr{
+		LoadStr{Dest: 0, Value: "new"},
+		LoadVar{Dest: 0, Typ: VarStr{}, Index: 1},
+	} {
+		instrs := []Instr{LoadVar{Dest: 0, Typ: VarStr{}, Index: 0}, overwrite}
+		for i := 1; i <= maxReg; i++ {
+			instrs = append(instrs, LoadStr{Dest: Reg(i), Value: "x"})
+		}
+		for i := range maxReg {
+			instrs = append(instrs, SetCurrentAsset{Asset: Reg(i)})
+		}
+		_, err := Assemble(instrs)
+		require.ErrorIs(t, err, ErrRegisterBankOverflow)
+	}
+}
