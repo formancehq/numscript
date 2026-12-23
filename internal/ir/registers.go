@@ -3,7 +3,16 @@ package ir
 import (
 	"fmt"
 	"slices"
+
+	"github.com/formancehq/numscript/internal/vm"
 )
+
+// inputLoad describes an immutable input that defines its register exactly once.
+type inputLoad struct {
+	pos   int
+	op    vm.Opcode
+	index uint16
+}
 
 // regPool assigns each virtual Reg a physical bank index (0..maxReg-1),
 // reusing an index once its Reg's last reference has been processed.
@@ -16,15 +25,9 @@ import (
 // also its true last possible use, and freeing its slot right after is
 // always safe — nothing later in the stream can reach back to read it.
 //
-// Assemble runs the instruction list through this twice: once in scanning
-// mode (via newScanRegPool) purely to record each Reg's last-referenced
-// instruction position, discarding everything else it produces, and once
-// for real (via newAllocRegPool, seeded with that position map) to hand out
-// and reuse physical slots. Freeing is deferred to instruction boundaries
-// (endInstr), not individual references, so that two unrelated Regs which
-// both happen to make their last appearance in the same instruction (e.g.
-// dest and an operand) never get aliased onto the same physical slot before
-// that instruction has finished reading them.
+// The scan records final references and finds reloadable inputs. During
+// emission we release slots at instruction boundaries so unrelated registers
+// used by the same instruction never alias.
 type regPool struct {
 	name     string
 	scanning bool
@@ -34,6 +37,7 @@ type regPool struct {
 	lastUse map[Reg]int
 
 	// allocation mode
+	inputs      map[Reg]inputLoad
 	indexByReg  map[Reg]byte
 	freeList    []byte
 	next        int
@@ -53,8 +57,8 @@ func newAllocRegPool(name string, lastUse map[Reg]int) regPool {
 	}
 }
 
-// endInstr frees every register whose last reference was curPos. Called by
-// the assembler driver after an instruction has been fully assembled.
+// endInstr releases registers after their last reference and any temporary
+// slots used to reload inputs for this instruction.
 //
 // The freed slots are pushed in ascending Reg order, not map order: freeList
 // is popped as a stack, so the push order decides which physical slot the next
@@ -78,7 +82,7 @@ func (b *regPool) endInstr() {
 	}
 }
 
-func (b *regPool) index(r Reg) (byte, error) {
+func (b *regPool) index(a *assembler, r Reg) (byte, error) {
 	if b.scanning {
 		b.lastUse[r] = b.curPos
 		return 0, nil
@@ -87,11 +91,17 @@ func (b *regPool) index(r Reg) (byte, error) {
 	idx, ok := b.indexByReg[r]
 	if !ok {
 		var err error
-		idx, err = b.takeSlot()
+		idx, err = b.takeSlot(a.current)
 		if err != nil {
 			return 0, err
 		}
 		b.indexByReg[r] = idx
+		if input, ok := b.inputs[r]; ok && input.pos != b.curPos {
+			// A jump can skip this reload. Share it only within this
+			// instruction, then reload again at each subsequent use.
+			a.emitBC(input.op, idx, input.index)
+			b.pendingFree[r] = struct{}{}
+		}
 	}
 
 	if b.lastUse[r] == b.curPos {
@@ -101,7 +111,7 @@ func (b *regPool) index(r Reg) (byte, error) {
 	return idx, nil
 }
 
-func (b *regPool) takeSlot() (byte, error) {
+func (b *regPool) takeSlot(instr Instr) (byte, error) {
 	if n := len(b.freeList); n > 0 {
 		idx := b.freeList[n-1]
 		b.freeList = b.freeList[:n-1]
@@ -112,5 +122,32 @@ func (b *regPool) takeSlot() (byte, error) {
 		b.next++
 		return idx, nil
 	}
+	if len(b.inputs) != 0 {
+		if idx, ok := b.evict(instr.sources()); ok {
+			return idx, nil
+		}
+	}
 	return 0, fmt.Errorf("%w: more than %d registers live at once in the %s bank", ErrRegisterBankOverflow, maxReg, b.name)
+}
+
+// evict prefers the input whose final use is furthest away. Protect every
+// operand, including those the assembler hasn't resolved yet. Break ties by
+// virtual register so map iteration order cannot affect the bytecode.
+func (b *regPool) evict(operands []Reg) (byte, bool) {
+	var victim Reg
+	furthest := -1
+	for r := range b.indexByReg {
+		if _, ok := b.inputs[r]; !ok || slices.Contains(operands, r) {
+			continue
+		}
+		if end := b.lastUse[r]; end > furthest || end == furthest && r < victim {
+			victim, furthest = r, end
+		}
+	}
+	if furthest < 0 {
+		return 0, false
+	}
+	idx := b.indexByReg[victim]
+	delete(b.indexByReg, victim)
+	return idx, true
 }

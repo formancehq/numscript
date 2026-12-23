@@ -71,6 +71,8 @@ type patch struct {
 // assembler lowers IR instructions into a vm.Program.
 type assembler struct {
 	instructions []vm.Instruction
+	current      Instr
+	inputs       map[Reg]inputLoad // populated during the usage scan
 
 	patches []patch
 	labels  map[Label]int
@@ -110,6 +112,8 @@ func newAssembler(lastUse *regUsage) *assembler {
 		a.strings = newAllocRegPool("string", lastUse.strings)
 		a.Portions = newAllocRegPool("portion", lastUse.portions)
 		a.bools = newAllocRegPool("bool", lastUse.bools)
+		a.ints.inputs = lastUse.inputs
+		a.strings.inputs = lastUse.inputs
 	}
 
 	return a
@@ -134,23 +138,30 @@ func (a *assembler) endInstr() {
 }
 
 type regUsage struct {
+	inputs                         map[Reg]inputLoad
 	ints, strings, portions, bools map[Reg]int
 }
 
 // scanRegUsage dry-runs instrs through the same assemble() dispatch used for
-// real emission, to learn each Reg's last-referenced instruction position
-// per bank. Everything else the dry run produces (instructions, patches,
-// labels, const pools) is discarded — only the position maps survive.
+// real emission. Keep the final reference positions and the input loads
+// that can be repeated safely. Discard the emitted instructions and pools.
 func scanRegUsage(instrs []Instr) (regUsage, error) {
 	scan := newAssembler(nil)
+	scan.inputs = make(map[Reg]inputLoad)
 	for i, instr := range instrs {
 		scan.setPos(i)
+		// IR registers can be reassigned. Any later write disqualifies
+		// the original load, even if the write occurs on just one path.
+		for _, dest := range instr.dests() {
+			delete(scan.inputs, dest)
+		}
 		if err := instr.assemble(scan); err != nil {
 			return regUsage{}, err
 		}
 		// no endInstr(): scanning mode never frees, it only records
 	}
 	return regUsage{
+		inputs:   scan.inputs,
 		ints:     scan.ints.lastUse,
 		strings:  scan.strings.lastUse,
 		portions: scan.Portions.lastUse,
@@ -167,6 +178,7 @@ func Assemble(instrs []Instr) (vm.Program, error) {
 	a := newAssembler(&lastUse)
 	for i, instr := range instrs {
 		a.setPos(i)
+		a.current = instr
 		if err := instr.assemble(a); err != nil {
 			return vm.Program{}, err
 		}
@@ -207,10 +219,10 @@ func Assemble(instrs []Instr) (vm.Program, error) {
 	}, nil
 }
 
-func (as *assembler) intReg(r Reg) (byte, error)     { return as.ints.index(r) }
-func (as *assembler) strReg(r Reg) (byte, error)     { return as.strings.index(r) }
-func (as *assembler) portionReg(r Reg) (byte, error) { return as.Portions.index(r) }
-func (as *assembler) boolReg(r Reg) (byte, error)    { return as.bools.index(r) }
+func (as *assembler) intReg(r Reg) (byte, error)     { return as.ints.index(as, r) }
+func (as *assembler) strReg(r Reg) (byte, error)     { return as.strings.index(as, r) }
+func (as *assembler) portionReg(r Reg) (byte, error) { return as.Portions.index(as, r) }
+func (as *assembler) boolReg(r Reg) (byte, error)    { return as.bools.index(as, r) }
 
 func (as *assembler) optionalReg(
 	regPool func(*assembler, Reg) (byte, error),
@@ -935,7 +947,19 @@ func (VarStr) assembleLoad(a *assembler, dest Reg, index uint16) error {
 }
 
 func (a *assembler) loadVar(bank *regPool, op vm.Opcode, dest Reg, index uint16) error {
-	d, err := bank.index(dest)
+	if bank.scanning {
+		// Only a first definition can be the sole definition.
+		if _, seen := bank.lastUse[dest]; !seen {
+			a.inputs[dest] = inputLoad{pos: bank.curPos, op: op, index: index}
+		}
+	} else if bank.next == maxReg && len(bank.freeList) == 0 {
+		// A new input can wait for its first use instead of displacing
+		// another value just to hold it across the rest of the prologue.
+		if _, ok := bank.inputs[dest]; ok {
+			return nil
+		}
+	}
+	d, err := bank.index(a, dest)
 	if err != nil {
 		return err
 	}
