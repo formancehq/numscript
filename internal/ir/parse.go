@@ -315,7 +315,7 @@ func (ap *argParser) labelRef() Label {
 }
 
 // intLit consumes the next positional arg as an integer literal.
-func (ap *argParser) intLit() uint16 {
+func (ap *argParser) intLit() int {
 	v := ap.next(syntax.ValInt)
 	if v == nil {
 		return 0
@@ -325,7 +325,7 @@ func (ap *argParser) intLit() uint16 {
 		ap.addErr(v.Range, "integer literal out of range (0-65535): %s", *v.Int)
 		return 0
 	}
-	return uint16(n)
+	return int(n)
 }
 
 func (ap *argParser) addErr(rng parser.Range, format string, args ...any) {

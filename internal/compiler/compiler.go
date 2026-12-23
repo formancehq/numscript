@@ -1517,7 +1517,7 @@ func (st *state) compileExternalVar(decl parser.VarDeclaration) CompilerError {
 }
 
 func (st *state) loadIntVar() ir.Reg {
-	index := uint16(st.nextIntVar)
+	index := st.nextIntVar
 	st.nextIntVar++
 	return st.PushWithDest(func(dest ir.Reg) ir.Instr {
 		return ir.LoadVar{Dest: dest, Typ: ir.VarInt{}, Index: index}
@@ -1525,7 +1525,7 @@ func (st *state) loadIntVar() ir.Reg {
 }
 
 func (st *state) loadStrVar() ir.Reg {
-	index := uint16(st.nextStrVar)
+	index := st.nextStrVar
 	st.nextStrVar++
 	return st.PushWithDest(func(dest ir.Reg) ir.Instr {
 		return ir.LoadVar{Dest: dest, Typ: ir.VarStr{}, Index: index}
