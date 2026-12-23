@@ -12,4 +12,6 @@ Older design notes are still at the repository root: [compiler-architecture.md](
 
 The VM stores external inputs in separate integer and string pools. A load instruction uses a 16-bit index, so it can address slots 0 through 65,535 in each pool. The compiler returns `CompilerCapacityExceeded` if a load would exceed that range.
 
-A number uses one integer slot and a portion uses two (numerator and denominator). An account, asset or string uses one string slot. A monetary value uses one slot in each pool. The separate limit of 255 live registers per bank can be reached with fewer inputs.
+A number uses one integer slot and a portion uses two (numerator and denominator). An account, asset or string uses one string slot. A monetary value uses one slot in each pool.
+
+Each register bank has 255 slots. When a bank fills up, the assembler can free a slot by dropping an external input and reloading it when needed. A script can therefore use more than 255 inputs of one type. Computed values, including balance and metadata reads, still need registers until their last use. If no slot can be freed, compilation returns `CompilerCapacityExceeded`.
