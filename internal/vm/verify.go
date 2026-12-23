@@ -258,14 +258,16 @@ func verify(p Program) (programInfo, error) {
 
 func (st *step) checkBounds(p *Program, info *programInfo) error {
 	d := &st.d
-	for _, r := range append(append([]regRef{}, d.reads...), d.writes...) {
-		if r.bank == bankCurrentAsset {
-			continue
-		}
-		if r.index >= p.maxReg(r.bank) {
-			return fmt.Errorf(
-				"at instruction %d: %s is beyond the program's declared %d %s registers",
-				st.at, r, p.maxReg(r.bank), r.bank)
+	for _, regs := range [2][]regRef{d.reads, d.writes} {
+		for _, r := range regs {
+			if r.bank == bankCurrentAsset {
+				continue
+			}
+			if r.index >= p.maxReg(r.bank) {
+				return fmt.Errorf(
+					"at instruction %d: %s is beyond the program's declared %d %s registers",
+					st.at, r, p.maxReg(r.bank), r.bank)
+			}
 		}
 	}
 
