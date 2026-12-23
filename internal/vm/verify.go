@@ -242,11 +242,10 @@ func verify(p Program) (programInfo, error) {
 		}
 	}
 
-	g := buildCFG(steps)
-	if err := checkDefiniteAssignment(steps, g); err != nil {
+	if err := checkDefiniteAssignment(steps); err != nil {
 		return programInfo{}, err
 	}
-	if err := checkMarkBalance(steps, g); err != nil {
+	if err := checkMarkBalance(steps, buildCFG(steps)); err != nil {
 		return programInfo{}, err
 	}
 
@@ -309,8 +308,7 @@ func buildCFG(steps []step) cfg {
 		}
 	}
 
-	// An unreachable step never executes, so its reads cannot crash and its
-	// (empty) assigned-set must not poison the intersection at a later join.
+	// Only reachable predecessors contribute to mark depth at a join.
 	if len(steps) > 0 {
 		g.reachable[0] = true
 	}
@@ -331,13 +329,26 @@ func buildCFG(steps []step) cfg {
 // This subsumes bytecode-level type confusion: a bank is part of a regRef, so a
 // slot written as an int and later read as a string is a read of a register that
 // was never written.
-func checkDefiniteAssignment(steps []step, g cfg) error {
-	assignedOut := make([]assignedSet, len(steps))
-	for k, st := range steps {
-		if !g.reachable[k] {
+func checkDefiniteAssignment(steps []step) error {
+	// All jumps are forward. Keep one snapshot per pending destination,
+	// intersecting jumps to the same destination as we encounter them.
+	pending := make(map[int]*assignedSet)
+	var in assignedSet
+	// After an unconditional jump, only a pending target can resume the path.
+	live := true
+	for _, st := range steps {
+		if saved := pending[st.at]; saved != nil {
+			if live {
+				in.intersect(saved)
+			} else {
+				in = *saved
+				live = true
+			}
+			delete(pending, st.at)
+		}
+		if !live {
 			continue
 		}
-		in := intersectAssigned(assignedOut, filterReachable(g.preds[k], g.reachable))
 		for _, r := range st.d.reads {
 			if !in.contains(r) {
 				return fmt.Errorf("at instruction %d: %s read before being assigned on all paths", st.at, r)
@@ -346,7 +357,18 @@ func checkDefiniteAssignment(steps []step, g cfg) error {
 		for _, r := range st.d.writes {
 			in.add(r)
 		}
-		assignedOut[k] = in
+
+		live = !st.d.noFallThrough
+		target := st.target()
+		if target < 0 || target > steps[len(steps)-1].at {
+			continue // No jump, or the jump exits the program.
+		}
+		if saved := pending[target]; saved != nil {
+			saved.intersect(&in)
+		} else {
+			snapshot := in
+			pending[target] = &snapshot
+		}
 	}
 	return nil
 }
@@ -416,19 +438,10 @@ func (s *assignedSet) add(r regRef) {
 	s[word] |= mask
 }
 
-func intersectAssigned(out []assignedSet, preds []int) assignedSet {
-	if len(preds) == 0 {
-		return assignedSet{}
+func (s *assignedSet) intersect(other *assignedSet) {
+	for i := range s {
+		s[i] &= other[i]
 	}
-	// Array assignment copies the first predecessor's state. Intersecting
-	// and adding writes must leave that state intact for other successors.
-	res := out[preds[0]]
-	for _, p := range preds[1:] {
-		for i := range res {
-			res[i] &= out[p][i]
-		}
-	}
-	return res
 }
 
 // decodeInstr mirrors, operand for operand, what the matching arm of Exec reads
