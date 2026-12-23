@@ -148,7 +148,7 @@ type (
 	LoadVar struct {
 		Dest  Reg
 		Typ   VarType
-		Index uint16
+		Index int
 	}
 	// The two conditional jumps differ only in which edge of the bool jumps, so
 	// either branch of a condition is one instruction and no negation is needed.
