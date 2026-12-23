@@ -350,3 +350,97 @@ func TestAssemble_InputFastPath(t *testing.T) {
 		require.Equal(t, byte(1), p.MaxRegString)
 	}
 }
+
+func TestAssemble_PrefersFrequentIncomingInput(t *testing.T) {
+	// All slots are busy. Inputs 1 and 2 have just one use, at the same
+	// instruction. Input 0 has two uses and lives longest.
+	instrs := []Instr{
+		LoadVar{Dest: 0, Typ: VarStr{}, Index: 0},
+		LoadVar{Dest: 1, Typ: VarStr{}, Index: 1},
+		LoadVar{Dest: 2, Typ: VarStr{}, Index: 2},
+	}
+	for i := 3; i < maxReg; i++ {
+		instrs = append(instrs, LoadStr{Dest: Reg(i), Value: "USD"})
+	}
+	instrs = append(instrs, LoadVar{Dest: maxReg, Typ: VarStr{}, Index: 3})
+	for i := 3; i < maxReg; i++ {
+		instrs = append(instrs, SetCurrentAsset{Asset: Reg(i)})
+	}
+	instrs = append(instrs,
+		SetCurrentAsset{Asset: maxReg},
+		SetCurrentAsset{Asset: maxReg},
+		AssertSameAsset{Left: 1, Right: 2},
+		SetCurrentAsset{Asset: 0},
+		SetCurrentAsset{Asset: 0},
+	)
+	p, err := Assemble(instrs)
+	require.NoError(t, err)
+	require.NoError(t, vm.Verify(p))
+
+	// Break the tie by virtual ID. Only input 1 needs a reload.
+	require.Equal(t, vm.NewBC(vm.Op_LoadVarStr, 1, 3), p.Instructions[maxReg])
+	require.Len(t, p.Instructions, len(instrs)+1)
+	check := len(p.Instructions) - 3
+	require.Equal(t, vm.NewBC(vm.Op_LoadVarStr, p.Instructions[check].A, 1), p.Instructions[check-1])
+}
+
+func TestAssemble_DefersIncomingInput(t *testing.T) {
+	for _, first := range []Instr{
+		LoadVar{Dest: 0, Typ: VarInt{}, Index: 0},
+		LoadInt{Dest: 0},
+	} {
+		// Input 0 (when present) and the incoming input each have two
+		// total uses, even though one use of 0 has already happened.
+		instrs := []Instr{first, AssertNonNegativeAmount{Amount: 0}}
+		for i := 1; i < maxReg; i++ {
+			instrs = append(instrs, LoadInt{Dest: Reg(i)})
+		}
+		instrs = append(instrs, LoadVar{Dest: maxReg, Typ: VarInt{}, Index: 1})
+		for i := range maxReg {
+			instrs = append(instrs, AssertNonNegativeAmount{Amount: Reg(i)})
+		}
+		instrs = append(instrs, AssertNonNegativeAmount{Amount: maxReg}, AssertNonNegativeAmount{Amount: maxReg})
+		p, err := Assemble(instrs)
+		require.NoError(t, err)
+		require.NoError(t, vm.Verify(p))
+		require.Len(t, p.Instructions, len(instrs)+1)
+		tail := p.Instructions[len(p.Instructions)-4:]
+		require.Equal(t, vm.NewBC(vm.Op_LoadVarInt, tail[1].A, 1), tail[0])
+		require.Equal(t, vm.NewBC(vm.Op_LoadVarInt, tail[3].A, 1), tail[2])
+	}
+}
+
+// Fill the integer bank, replace its unique minimum, then reuse a freed
+// slot for a less frequent input. Both changes must allow later admissions.
+func TestRegPool_InputUseBound(t *testing.T) {
+	bank := newAllocRegPool("int", map[Reg]int{})
+	bank.inputs = map[Reg]inputLoad{}
+	load := func(r Reg, uses int) {
+		t.Helper()
+		input := inputLoad{uses: uses}
+		bank.inputs[r] = input
+		bank.lastUse[r] = int(r) + 1
+		require.True(t, bank.admit(input))
+		_, err := bank.index(&assembler{}, r)
+		require.NoError(t, err)
+	}
+	load(0, 1)
+	for i := 1; i < maxReg; i++ {
+		load(Reg(i), 3)
+	}
+	require.Equal(t, 1, bank.minUses)
+
+	// The old bound is still safe after replacing 0. The next scan
+	// discovers that every resident now has at least three uses.
+	load(maxReg, 4)
+	require.NotContains(t, bank.indexByReg, Reg(0))
+	require.False(t, bank.admit(inputLoad{uses: 2}))
+	require.Equal(t, 3, bank.minUses)
+
+	bank.pendingFree[1] = struct{}{}
+	bank.endInstr()
+	load(maxReg+1, 1)
+	require.Equal(t, 1, bank.minUses)
+	load(maxReg+2, 2)
+	require.NotContains(t, bank.indexByReg, Reg(maxReg+1))
+}
