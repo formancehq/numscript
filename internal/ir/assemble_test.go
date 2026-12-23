@@ -322,3 +322,31 @@ func TestAssemble_CannotReloadReassignedInput(t *testing.T) {
 		require.ErrorIs(t, err, ErrRegisterBankOverflow)
 	}
 }
+
+// Crossing the instruction limit only enables tracking. These loads have
+// disjoint lifetimes, so they should keep their original eager bytecode.
+func TestAssemble_InputFastPath(t *testing.T) {
+	var instrs []Instr
+	var want []vm.Instruction
+	for i := range maxReg + 1 {
+		instrs = append(instrs, LoadVar{Dest: Reg(i), Typ: VarStr{}, Index: i})
+		want = append(want, vm.NewBC(vm.Op_LoadVarStr, 0, uint16(i)))
+	}
+
+	short, err := scanRegUsage(instrs[:maxReg])
+	require.NoError(t, err)
+	require.Nil(t, short.inputs)
+
+	long, err := scanRegUsage(instrs)
+	require.NoError(t, err)
+	a := newAssembler(&long)
+	require.NotEmpty(t, a.strings.inputs)
+	require.Nil(t, a.ints.inputs)
+
+	for _, n := range []int{maxReg, maxReg + 1} {
+		p, err := Assemble(instrs[:n])
+		require.NoError(t, err)
+		require.Equal(t, want[:n], p.Instructions)
+		require.Equal(t, byte(1), p.MaxRegString)
+	}
+}

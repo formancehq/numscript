@@ -72,7 +72,6 @@ type patch struct {
 type assembler struct {
 	instructions []vm.Instruction
 	current      Instr
-	inputs       map[Reg]inputLoad // populated during the usage scan
 
 	patches []patch
 	labels  map[Label]int
@@ -112,8 +111,13 @@ func newAssembler(lastUse *regUsage) *assembler {
 		a.strings = newAllocRegPool("string", lastUse.strings)
 		a.Portions = newAllocRegPool("portion", lastUse.portions)
 		a.bools = newAllocRegPool("bool", lastUse.bools)
-		a.ints.inputs = lastUse.inputs
-		a.strings.inputs = lastUse.inputs
+		// A bank that fits every virtual register cannot need eviction.
+		if len(lastUse.ints) > maxReg {
+			a.ints.inputs = lastUse.inputs
+		}
+		if len(lastUse.strings) > maxReg {
+			a.strings.inputs = lastUse.inputs
+		}
 	}
 
 	return a
@@ -147,13 +151,24 @@ type regUsage struct {
 // that can be repeated safely. Discard the emitted instructions and pools.
 func scanRegUsage(instrs []Instr) (regUsage, error) {
 	scan := newAssembler(nil)
-	scan.inputs = make(map[Reg]inputLoad)
+	// Each instruction defines at most one register per bank, and valid
+	// IR defines every register before use. Short programs need only
+	// the existing last-use scan.
+	var inputs map[Reg]inputLoad
+	if len(instrs) > maxReg {
+		// Virtual register IDs are unique across banks.
+		inputs = make(map[Reg]inputLoad)
+		scan.ints.inputs = inputs
+		scan.strings.inputs = inputs
+	}
 	for i, instr := range instrs {
 		scan.setPos(i)
 		// IR registers can be reassigned. Any later write disqualifies
 		// the original load, even if the write occurs on just one path.
-		for _, dest := range instr.dests() {
-			delete(scan.inputs, dest)
+		if len(inputs) != 0 {
+			for _, dest := range instr.dests() {
+				delete(inputs, dest)
+			}
 		}
 		if err := instr.assemble(scan); err != nil {
 			return regUsage{}, err
@@ -161,7 +176,7 @@ func scanRegUsage(instrs []Instr) (regUsage, error) {
 		// no endInstr(): scanning mode never frees, it only records
 	}
 	return regUsage{
-		inputs:   scan.inputs,
+		inputs:   inputs,
 		ints:     scan.ints.lastUse,
 		strings:  scan.strings.lastUse,
 		portions: scan.Portions.lastUse,
@@ -947,10 +962,10 @@ func (VarStr) assembleLoad(a *assembler, dest Reg, index uint16) error {
 }
 
 func (a *assembler) loadVar(bank *regPool, op vm.Opcode, dest Reg, index uint16) error {
-	if bank.scanning {
+	if bank.scanning && bank.inputs != nil {
 		// Only a first definition can be the sole definition.
 		if _, seen := bank.lastUse[dest]; !seen {
-			a.inputs[dest] = inputLoad{pos: bank.curPos, op: op, index: index}
+			bank.inputs[dest] = inputLoad{pos: bank.curPos, op: op, index: index}
 		}
 	} else if bank.next == maxReg && len(bank.freeList) == 0 {
 		// A new input can wait for its first use instead of displacing
