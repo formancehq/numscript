@@ -90,8 +90,8 @@ type (
 
 	// CapacityExceeded is reported when the program needs more of a bytecode
 	// resource than the encoding can address: values live at once in one
-	// register bank, instructions skipped by one forward jump, or distinct
-	// constants in one pool. Err is the assembler's error. Range is the zero
+	// register bank, instructions skipped by one forward jump, or entries
+	// in a constant or variable pool. Err is the assembler's error. Range is the zero
 	// range: the bound applies to the program as a whole.
 	CapacityExceeded struct {
 		parser.Range

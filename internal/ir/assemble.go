@@ -32,6 +32,10 @@ const (
 	// ErrConstantPoolOverflow is the assembler refusing a program with more
 	// distinct constants in one pool than a uint16 pool index can address.
 	ErrConstantPoolOverflow CapacityError = "constant pool overflow"
+
+	// ErrVariablePoolOverflow reports a variable index that cannot be encoded in
+	// the two-byte operand of a load instruction.
+	ErrVariablePoolOverflow CapacityError = "variable pool overflow"
 )
 
 // regPool assigns each virtual Reg a physical bank index (0..maxReg-1),
@@ -1050,7 +1054,10 @@ func (VarStr) assembleLoad(a *assembler, dest Reg, index uint16) error {
 }
 
 func (i LoadVar) assemble(a *assembler) error {
-	return i.Typ.assembleLoad(a, i.Dest, i.Index)
+	if i.Index < 0 || i.Index > math.MaxUint16 {
+		return fmt.Errorf("%w: %s index %d outside 0..%d", ErrVariablePoolOverflow, i.Typ, i.Index, math.MaxUint16)
+	}
+	return i.Typ.assembleLoad(a, i.Dest, uint16(i.Index))
 }
 
 func (i LabelMarker) assemble(a *assembler) error {
