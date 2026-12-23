@@ -242,10 +242,7 @@ func verify(p Program) (programInfo, error) {
 		}
 	}
 
-	if err := checkDefiniteAssignment(steps); err != nil {
-		return programInfo{}, err
-	}
-	if err := checkMarkBalance(steps, buildCFG(steps)); err != nil {
+	if err := checkPaths(steps); err != nil {
 		return programInfo{}, err
 	}
 
@@ -268,82 +265,69 @@ func (s step) target() int {
 	return s.at + s.words + s.d.jumpDelta
 }
 
-// cfg is the control-flow graph over steps: edges are fallthroughs and jump
-// targets, indexed by position in steps.
-type cfg struct {
-	preds     [][]int
-	reachable []bool
-	// exits[k] is true when step k can end the run: by falling off the last
-	// instruction or jumping to len(instrs) or beyond
-	exits []bool
+// markJoin records the first incoming depth and the first depth that
+// disagrees with it. Both start equal. Report the mismatch at the target
+// so an earlier instruction's mark error still takes precedence.
+type markJoin struct {
+	first, other int
 }
 
-// Jumps are forward-only, so every predecessor of a step is earlier in the
-// stream: one ordered pass over the steps sees each step after all of its
-// predecessors.
-func buildCFG(steps []step) cfg {
-	at2idx := make(map[int]int, len(steps))
-	for k, st := range steps {
-		at2idx[st.at] = k
+func (j *markJoin) merge(depth int) {
+	if j.first == j.other {
+		j.other = depth
 	}
-
-	g := cfg{
-		preds:     make([][]int, len(steps)),
-		reachable: make([]bool, len(steps)),
-		exits:     make([]bool, len(steps)),
-	}
-	edge := func(k, at int) {
-		if j, ok := at2idx[at]; ok {
-			g.preds[j] = append(g.preds[j], k)
-		} else {
-			g.exits[k] = true
-		}
-	}
-	for k, st := range steps {
-		if !st.d.noFallThrough {
-			edge(k, st.at+st.words)
-		}
-		if t := st.target(); t >= 0 {
-			edge(k, t)
-		}
-	}
-
-	// Only reachable predecessors contribute to mark depth at a join.
-	if len(steps) > 0 {
-		g.reachable[0] = true
-	}
-	for k := range steps {
-		for _, p := range g.preds[k] {
-			if g.reachable[p] {
-				g.reachable[k] = true
-				break
-			}
-		}
-	}
-	return g
 }
 
-// checkDefiniteAssignment rejects a read of a register (or of the current asset)
-// that was not written on every path reaching that instruction.
-//
-// This subsumes bytecode-level type confusion: a bank is part of a regRef, so a
-// slot written as an int and later read as a string is a read of a register that
-// was never written.
-func checkDefiniteAssignment(steps []step) error {
-	// All jumps are forward. Keep one snapshot per pending destination,
-	// intersecting jumps to the same destination as we encounter them.
-	pending := make(map[int]*assignedSet)
+func (j markJoin) check(at int) error {
+	if j.first != j.other {
+		return fmt.Errorf("at instruction %d: paths join with different numbers of open marks (%d and %d)", at, j.first, j.other)
+	}
+	return nil
+}
+
+// depth already includes this instruction's mark delta.
+func (st step) checkMarks(depth int, exits bool) error {
+	if st.d.notInMark && depth > 0 {
+		return fmt.Errorf("at instruction %d: send, save or set_current_asset while a mark is open", st.at)
+	}
+	if depth < 0 {
+		return fmt.Errorf("at instruction %d: mark end with no open mark", st.at)
+	}
+	if exits && depth != 0 {
+		return fmt.Errorf("at instruction %d: the run can end with %d open marks", st.at, depth)
+	}
+	return nil
+}
+
+// checkPaths verifies definite assignment and mark balance in one pass.
+// All jumps are forward, so by the time we reach a target we have seen
+// every incoming jump. A register must be assigned on every reachable
+// path and all paths must agree on the number of open marks.
+func checkPaths(steps []step) error {
+	type snapshot struct {
+		assigned assignedSet
+		marks    markJoin
+	}
+	pending := make(map[int]*snapshot)
 	var in assignedSet
+	depth := 0
+	// Preserve the priority of assignment errors over all mark errors.
+	var markErr error
 	// After an unconditional jump, only a pending target can resume the path.
 	live := true
-	for _, st := range steps {
+	for k, st := range steps {
 		if saved := pending[st.at]; saved != nil {
 			if live {
-				in.intersect(saved)
+				in.intersect(&saved.assigned)
+				saved.marks.merge(depth)
 			} else {
-				in = *saved
+				in = saved.assigned
 				live = true
 			}
+			if markErr == nil {
+				markErr = saved.marks.check(st.at)
+			}
+			depth = saved.marks.first
 			delete(pending, st.at)
 		}
 		if !live {
@@ -360,61 +344,26 @@ func checkDefiniteAssignment(steps []step) error {
 
 		live = !st.d.noFallThrough
 		target := st.target()
-		if target < 0 || target > steps[len(steps)-1].at {
-			continue // No jump, or the jump exits the program.
+		jumpExits := target > steps[len(steps)-1].at
+		depth += st.d.markDelta
+		if markErr == nil {
+			fallsOffEnd := live && k == len(steps)-1
+			markErr = st.checkMarks(depth, jumpExits || fallsOffEnd)
 		}
-		if saved := pending[target]; saved != nil {
-			saved.intersect(&in)
-		} else {
-			snapshot := in
-			pending[target] = &snapshot
-		}
-	}
-	return nil
-}
-
-// checkMarkBalance rejects a program in which the number of open marks is not
-// the same on every path reaching an instruction, a mark end runs with no open
-// mark, a send, save or set_current_asset runs with a mark open, or the run can
-// end with a mark open.
-func checkMarkBalance(steps []step, g cfg) error {
-	depthOut := make([]int, len(steps))
-	for k, st := range steps {
-		if !g.reachable[k] {
+		if target < 0 || jumpExits {
 			continue
 		}
-		in := 0
-		preds := filterReachable(g.preds[k], g.reachable)
-		for i, p := range preds {
-			if i == 0 {
-				in = depthOut[p]
-			} else if depthOut[p] != in {
-				return fmt.Errorf("at instruction %d: paths join with different numbers of open marks (%d and %d)", st.at, in, depthOut[p])
+		if saved := pending[target]; saved != nil {
+			saved.assigned.intersect(&in)
+			saved.marks.merge(depth)
+		} else {
+			pending[target] = &snapshot{
+				assigned: in,
+				marks:    markJoin{first: depth, other: depth},
 			}
 		}
-		if st.d.notInMark && in > 0 {
-			return fmt.Errorf("at instruction %d: send, save or set_current_asset while a mark is open", st.at)
-		}
-		out := in + st.d.markDelta
-		if out < 0 {
-			return fmt.Errorf("at instruction %d: mark end with no open mark", st.at)
-		}
-		if g.exits[k] && out != 0 {
-			return fmt.Errorf("at instruction %d: the run can end with %d open marks", st.at, out)
-		}
-		depthOut[k] = out
 	}
-	return nil
-}
-
-func filterReachable(preds []int, reachable []bool) []int {
-	out := preds[:0:0]
-	for _, p := range preds {
-		if reachable[p] {
-			out = append(out, p)
-		}
-	}
-	return out
+	return markErr
 }
 
 // Each physical bank has byte-sized indices. Reserve four 64-bit words
