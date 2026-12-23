@@ -350,3 +350,62 @@ func TestAssemble_InputFastPath(t *testing.T) {
 		require.Equal(t, byte(1), p.MaxRegString)
 	}
 }
+
+func TestAssemble_PrefersFrequentIncomingInput(t *testing.T) {
+	// All slots are busy. Inputs 1 and 2 have just one use, at the same
+	// instruction. Input 0 has two uses and lives longest.
+	instrs := []Instr{
+		LoadVar{Dest: 0, Typ: VarStr{}, Index: 0},
+		LoadVar{Dest: 1, Typ: VarStr{}, Index: 1},
+		LoadVar{Dest: 2, Typ: VarStr{}, Index: 2},
+	}
+	for i := 3; i < maxReg; i++ {
+		instrs = append(instrs, LoadStr{Dest: Reg(i), Value: "USD"})
+	}
+	instrs = append(instrs, LoadVar{Dest: maxReg, Typ: VarStr{}, Index: 3})
+	for i := 3; i < maxReg; i++ {
+		instrs = append(instrs, SetCurrentAsset{Asset: Reg(i)})
+	}
+	instrs = append(instrs,
+		SetCurrentAsset{Asset: maxReg},
+		SetCurrentAsset{Asset: maxReg},
+		AssertSameAsset{Left: 1, Right: 2},
+		SetCurrentAsset{Asset: 0},
+		SetCurrentAsset{Asset: 0},
+	)
+	p, err := Assemble(instrs)
+	require.NoError(t, err)
+	require.NoError(t, vm.Verify(p))
+
+	// Break the tie by virtual ID. Only input 1 needs a reload.
+	require.Equal(t, vm.NewBC(vm.Op_LoadVarStr, 1, 3), p.Instructions[maxReg])
+	require.Len(t, p.Instructions, len(instrs)+1)
+	check := len(p.Instructions) - 3
+	require.Equal(t, vm.NewBC(vm.Op_LoadVarStr, p.Instructions[check].A, 1), p.Instructions[check-1])
+}
+
+func TestAssemble_DefersIncomingInput(t *testing.T) {
+	for _, first := range []Instr{
+		LoadVar{Dest: 0, Typ: VarInt{}, Index: 0},
+		LoadInt{Dest: 0},
+	} {
+		// Input 0 (when present) and the incoming input each have two
+		// total uses, even though one use of 0 has already happened.
+		instrs := []Instr{first, AssertNonNegativeAmount{Amount: 0}}
+		for i := 1; i < maxReg; i++ {
+			instrs = append(instrs, LoadInt{Dest: Reg(i)})
+		}
+		instrs = append(instrs, LoadVar{Dest: maxReg, Typ: VarInt{}, Index: 1})
+		for i := range maxReg {
+			instrs = append(instrs, AssertNonNegativeAmount{Amount: Reg(i)})
+		}
+		instrs = append(instrs, AssertNonNegativeAmount{Amount: maxReg}, AssertNonNegativeAmount{Amount: maxReg})
+		p, err := Assemble(instrs)
+		require.NoError(t, err)
+		require.NoError(t, vm.Verify(p))
+		require.Len(t, p.Instructions, len(instrs)+1)
+		tail := p.Instructions[len(p.Instructions)-4:]
+		require.Equal(t, vm.NewBC(vm.Op_LoadVarInt, tail[1].A, 1), tail[0])
+		require.Equal(t, vm.NewBC(vm.Op_LoadVarInt, tail[3].A, 1), tail[2])
+	}
+}

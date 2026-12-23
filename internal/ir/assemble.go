@@ -967,12 +967,9 @@ func (a *assembler) loadVar(bank *regPool, op vm.Opcode, dest Reg, index uint16)
 		if _, seen := bank.lastUse[dest]; !seen {
 			bank.inputs[dest] = inputLoad{pos: bank.curPos, op: op, index: index}
 		}
-	} else if bank.next == maxReg && len(bank.freeList) == 0 {
-		// A new input can wait for its first use instead of displacing
-		// another value just to hold it across the rest of the prologue.
-		if _, ok := bank.inputs[dest]; ok {
-			return nil
-		}
+	} else if incoming, ok := bank.inputs[dest]; ok && !bank.admit(incoming) {
+		// Defer this load to its uses.
+		return nil
 	}
 	d, err := bank.index(a, dest)
 	if err != nil {
