@@ -225,10 +225,10 @@ func Assemble(instrs []Instr) (vm.Program, error) {
 		StringsPool:  a.stringsPool.items,
 		IntsPool:     a.intsPool.items,
 
-		MaxRegString:  byte(a.strings.next),
-		MaxRegPortion: byte(a.Portions.next),
-		MaxRegInt:     byte(a.ints.next),
-		MaxRegBool:    byte(a.bools.next),
+		MaxRegString:  a.strings.next,
+		MaxRegPortion: a.Portions.next,
+		MaxRegInt:     a.ints.next,
+		MaxRegBool:    a.bools.next,
 
 		Version: vm.CurrentBytecodeVersion,
 	}, nil
