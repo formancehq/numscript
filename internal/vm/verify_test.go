@@ -233,6 +233,48 @@ func TestVerifyMarkBalance(t *testing.T) {
 		}}, "different numbers of open marks")
 	})
 
+	t.Run("shared target reports the first conflicting depths", func(t *testing.T) {
+		requireRejectedWith(t, Program{Instructions: []Instruction{
+			abc(Op_ConstTrue, 0, nilReg, nilReg),
+			bc(Op_JmpIfTrue, 0, 4), // -> 6 at depth 0
+			push,
+			bc(Op_JmpIfTrue, 0, 2), // -> 6 at depth 1
+			push,
+			bc(Op_Jmp, 0, 0), // -> 6 at depth 2
+			commit,
+		}}, "at instruction 6: paths join with different numbers of open marks (0 and 1)")
+	})
+
+	t.Run("earlier mark error precedes a pending conflict", func(t *testing.T) {
+		requireRejectedWith(t, Program{Instructions: []Instruction{
+			abc(Op_ConstTrue, 0, nilReg, nilReg),
+			bc(Op_JmpIfTrue, 0, 4), // -> 6 at depth 0
+			push,
+			bc(Op_JmpIfTrue, 0, 2), // -> 6 at depth 1
+			commit,
+			commit, // underflow before reaching the join
+			push,
+		}}, "at instruction 5: mark end with no open mark")
+	})
+
+	t.Run("assignment error takes priority over an earlier mark error", func(t *testing.T) {
+		requireRejectedWith(t, Program{Instructions: []Instruction{
+			commit,
+			abc(Op_BoolCopy, 0, 1, nilReg),
+		}}, "at instruction 1: bool register 1 read before being assigned")
+	})
+
+	t.Run("jump restores depth after a different path exits", func(t *testing.T) {
+		mustAccept(t, Program{Instructions: []Instruction{
+			abc(Op_ConstTrue, 0, nilReg, nilReg),
+			push,
+			bc(Op_JmpIfTrue, 0, 2), // -> 5 with one open mark
+			rewind,
+			bc(Op_Jmp, 0, 1), // exit with no open marks
+			commit,
+		}})
+	})
+
 	// the oneof shape: a branch that covers the amount jumps out with its mark
 	// still open, and the commit after the join closes it
 	t.Run("oneof shape is fine", func(t *testing.T) {
