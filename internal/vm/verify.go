@@ -332,19 +332,19 @@ func buildCFG(steps []step) cfg {
 // slot written as an int and later read as a string is a read of a register that
 // was never written.
 func checkDefiniteAssignment(steps []step, g cfg) error {
-	assignedOut := make([]map[regRef]bool, len(steps))
+	assignedOut := make([]assignedSet, len(steps))
 	for k, st := range steps {
 		if !g.reachable[k] {
 			continue
 		}
 		in := intersectAssigned(assignedOut, filterReachable(g.preds[k], g.reachable))
 		for _, r := range st.d.reads {
-			if !in[r] {
+			if !in.contains(r) {
 				return fmt.Errorf("at instruction %d: %s read before being assigned on all paths", st.at, r)
 			}
 		}
 		for _, r := range st.d.writes {
-			in[r] = true
+			in.add(r)
 		}
 		assignedOut[k] = in
 	}
@@ -395,19 +395,37 @@ func filterReachable(preds []int, reachable []bool) []int {
 	return out
 }
 
-func intersectAssigned(out []map[regRef]bool, preds []int) map[regRef]bool {
-	res := map[regRef]bool{}
+// Each physical bank has byte-sized indices. Reserve four 64-bit words
+// per bank and one more word for the current asset, whose only index is 0.
+// verify checks register bounds before running definite assignment.
+const wordsPerBank = 4
+
+type assignedSet [int(bankCurrentAsset)*wordsPerBank + 1]uint64
+
+func (r regRef) assignmentBit() (int, uint64) {
+	return int(r.bank)*wordsPerBank + r.index/64, uint64(1) << (r.index % 64)
+}
+
+func (s *assignedSet) contains(r regRef) bool {
+	word, mask := r.assignmentBit()
+	return s[word]&mask != 0
+}
+
+func (s *assignedSet) add(r regRef) {
+	word, mask := r.assignmentBit()
+	s[word] |= mask
+}
+
+func intersectAssigned(out []assignedSet, preds []int) assignedSet {
 	if len(preds) == 0 {
-		return res
+		return assignedSet{}
 	}
-	for r := range out[preds[0]] {
-		res[r] = true
-	}
+	// Array assignment copies the first predecessor's state. Intersecting
+	// and adding writes must leave that state intact for other successors.
+	res := out[preds[0]]
 	for _, p := range preds[1:] {
-		for r := range res {
-			if !out[p][r] {
-				delete(res, r)
-			}
+		for i := range res {
+			res[i] &= out[p][i]
 		}
 	}
 	return res

@@ -110,9 +110,12 @@ bytecode is nearly always the compiler's own.
 
 ### Cost
 
-Definite assignment is O(steps × registers), with a map allocated per step.
-Fine at current program sizes; if programs grow, the assigned-sets want to be
-bitsets over a dense register numbering.
+Definite assignment stores a 136-byte bitset per decoded instruction.
+Each of the four physical banks occupies four 64-bit words. One extra word
+tracks the current asset. At a join, the verifier intersects the sets from
+reachable predecessors with a bitwise AND. Verification time and storage
+are linear in the number of instructions, regardless of how many registers
+are assigned.
 
 ## What keeps it honest
 

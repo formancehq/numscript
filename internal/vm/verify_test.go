@@ -2,6 +2,7 @@ package vm
 
 import (
 	"math/big"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -279,4 +280,58 @@ func TestVerifyPullDestAliasesCapOrOverdraft(t *testing.T) {
 	mustAccept(t, pull(2, 0, 1))
 	// the two bounds are read-only, so they may share a register
 	mustAccept(t, pull(2, 0, 0))
+}
+
+// Every valid bank/index pair must set a distinct bit. This covers the
+// boundaries between words as well as the current-asset pseudo-register.
+func TestAssignedSetDistinctRegisters(t *testing.T) {
+	p := fullBanks(Program{})
+	var assigned assignedSet
+	for bank := bankInt; bank <= bankCurrentAsset; bank++ {
+		for i := range p.maxReg(bank) {
+			r := regRef{bank, i}
+			require.False(t, assigned.contains(r), "already assigned %v", r)
+			assigned.add(r)
+			require.True(t, assigned.contains(r), "missing %v", r)
+		}
+	}
+}
+
+func TestVerifyCurrentAssetAtJoin(t *testing.T) {
+	// All four physical banks have their highest register assigned.
+	// The branch can still skip the write to the current asset.
+	const last = 254
+	p := Program{Instructions: []Instruction{
+		bc(Op_LoadVarInt, last, 0),
+		bc(Op_LoadVarStr, last, 0),
+		abc(Op_IntToPortion, last, last, nilReg),
+		abc(Op_ConstTrue, last, nilReg, nilReg),
+		bc(Op_JmpIfTrue, last, 1),
+		abc(Op_SetCurrentAsset, last, nilReg, nilReg),
+		abc(Op_SendToAccount, last, nilReg, nilReg),
+	}}
+	requireRejectedWith(t, p, "current asset read before being assigned on all paths")
+	p.Instructions[4] = bc(Op_JmpIfTrue, last, 0)
+	mustAccept(t, p)
+}
+
+// Keep all inputs live until the second half of the program.
+func BenchmarkVerifyRegisters(b *testing.B) {
+	for _, n := range []int{1, 8, 255} {
+		b.Run(strconv.Itoa(n), func(b *testing.B) {
+			p := Program{MaxRegInt: byte(n)}
+			for i := range n {
+				p.Instructions = append(p.Instructions, bc(Op_LoadVarInt, byte(i), uint16(i)))
+			}
+			for i := range n {
+				p.Instructions = append(p.Instructions, abc(Op_AssertNonNegativeAmount, byte(i), nilReg, nilReg))
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				if err := Verify(p); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
 }
