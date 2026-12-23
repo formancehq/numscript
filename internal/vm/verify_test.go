@@ -67,6 +67,42 @@ func TestVerifyJumpIntoExtWord(t *testing.T) {
 	})
 }
 
+func TestVerifyStreamingJumps(t *testing.T) {
+	jump := func(delta uint16) Instruction { return bc(Op_Jmp, 0, delta) }
+	save := abc(Op_Save, 0, 1, nilReg)
+	ext := abc(0xFE, nilReg, nilReg, nilReg) // ignored opcode
+	badPool := bc(Op_LoadStr, 0, 0)
+	read := abc(Op_Not, 0, 1, nilReg)
+
+	for _, tc := range []struct {
+		name string
+		code []Instruction
+		want string
+	}{
+		{"unreachable jump still needs a boundary", []Instruction{jump(3), jump(1), save, ext}, "at instruction 1: jump to 3 lands inside an instruction"},
+		{"first source wins for shared target", []Instruction{jump(2), jump(1), save, ext}, "at instruction 0: jump to 3 lands inside an instruction"},
+		{"first source wins across targets", []Instruction{jump(4), jump(1), save, ext, save, ext}, "at instruction 0: jump to 5 lands inside an instruction"},
+		{"earlier jump beats pool error", []Instruction{jump(2), badPool, save, ext}, "at instruction 0: jump to 3 lands inside an instruction"},
+		{"earlier pool error beats jump", []Instruction{badPool, jump(1), save, ext}, "at instruction 0: string constant 0 out of range"},
+		{"jump beats unassigned read", []Instruction{read, jump(1), save, ext}, "at instruction 1: jump to 3 lands inside an instruction"},
+		{"decode error beats jump", []Instruction{jump(1), save, ext, save}, "truncated instruction at 3"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			requireRejectedWith(t, Program{Instructions: tc.code}, tc.want)
+		})
+	}
+
+	t.Run("unreachable jump cannot make its target reachable", func(t *testing.T) {
+		mustAccept(t, Program{Instructions: []Instruction{jump(2), jump(0), read}})
+	})
+
+	t.Run("unreachable loads still require variables", func(t *testing.T) {
+		p := fullBanks(Program{Instructions: []Instruction{jump(1), bc(Op_LoadVarInt, 0, 3)}})
+		_, err := VerifyWithVars(p, &Vars{})
+		require.ErrorContains(t, err, "program reads int var 3")
+	})
+}
+
 func TestVerifyReadNotAssignedOnAllPaths(t *testing.T) {
 	// int reg 1 is written only on the fall-through path, then read at the join
 	mustReject(t, Program{
