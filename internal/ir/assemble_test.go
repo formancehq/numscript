@@ -409,3 +409,38 @@ func TestAssemble_DefersIncomingInput(t *testing.T) {
 		require.Equal(t, vm.NewBC(vm.Op_LoadVarInt, tail[3].A, 1), tail[2])
 	}
 }
+
+// Fill the integer bank, replace its unique minimum, then reuse a freed
+// slot for a less frequent input. Both changes must allow later admissions.
+func TestRegPool_InputUseBound(t *testing.T) {
+	bank := newAllocRegPool("int", map[Reg]int{})
+	bank.inputs = map[Reg]inputLoad{}
+	load := func(r Reg, uses int) {
+		t.Helper()
+		input := inputLoad{uses: uses}
+		bank.inputs[r] = input
+		bank.lastUse[r] = int(r) + 1
+		require.True(t, bank.admit(input))
+		_, err := bank.index(&assembler{}, r)
+		require.NoError(t, err)
+	}
+	load(0, 1)
+	for i := 1; i < maxReg; i++ {
+		load(Reg(i), 3)
+	}
+	require.Equal(t, 1, bank.minUses)
+
+	// The old bound is still safe after replacing 0. The next scan
+	// discovers that every resident now has at least three uses.
+	load(maxReg, 4)
+	require.NotContains(t, bank.indexByReg, Reg(0))
+	require.False(t, bank.admit(inputLoad{uses: 2}))
+	require.Equal(t, 3, bank.minUses)
+
+	bank.pendingFree[1] = struct{}{}
+	bank.endInstr()
+	load(maxReg+1, 1)
+	require.Equal(t, 1, bank.minUses)
+	load(maxReg+2, 2)
+	require.NotContains(t, bank.indexByReg, Reg(maxReg+1))
+}
