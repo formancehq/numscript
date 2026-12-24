@@ -37,6 +37,10 @@ var scriptsBlacklist = []string{
 }
 
 func TestCompilerScripts(t *testing.T) {
+	forEachScriptSpec(t, runScriptSpec)
+}
+
+func forEachScriptSpec(t *testing.T, run func(*testing.T, specs_format.Specs, string)) {
 	rawSpecs, err := specs_format.ReadSpecsFiles([]string{scriptsFolder})
 	require.NoError(t, err)
 
@@ -58,7 +62,7 @@ func TestCompilerScripts(t *testing.T) {
 				}
 			}()
 
-			runScriptSpec(t, specs, rawSpec.NumscriptContent)
+			run(t, specs, rawSpec.NumscriptContent)
 		})
 	}
 }
