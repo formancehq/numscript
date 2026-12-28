@@ -199,3 +199,18 @@ func TestCompilerErrorMessages(t *testing.T) {
 		})
 	}
 }
+
+// meta() passes typecheck as an account, since its return type is TypeAny. It
+// used to be compiled as if it were scoped(), posting to @a with scope "k".
+func TestMetaIsNotCompiledAsScoped(t *testing.T) {
+	featureFlags := map[string]struct{}{flags.ExperimentalScopedFunction: {}}
+	for _, script := range []string{
+		`send [C 10] (source = @world destination = meta(@a, "k"))`,
+		`send [C 10] (source = meta(@a, "k") destination = @d)`,
+	} {
+		parsed := parser.Parse(script)
+		require.Empty(t, parsed.Errors)
+		_, cErr := compileProgramToIR(parsed.Value, featureFlags)
+		require.IsType(t, InvalidMetaPosition{}, cErr, script)
+	}
+}

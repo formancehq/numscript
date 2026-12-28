@@ -576,17 +576,18 @@ func (st *state) compileAccountExpr(expr parser.ValueExpr) (accountValue, Compil
 		return accountValue{Name: v.Reg}, nil
 
 	case *parser.FnCall:
-		// scoped() is the only builtin whose return type is TypeAccount, so any
-		// FnCall reaching here (checked by typecheck already) must be it.
-		return st.compileScopedFnCall(expr)
-
-	default:
-		r, err := st.compileExpr(expr)
-		if err != nil {
-			return accountValue{}, err
+		// Any other call can't yield an account here. meta() does pass typecheck,
+		// since its return type is TypeAny; compileExpr rejects it.
+		if expr.Caller.Name == builtins.Scoped {
+			return st.compileScopedFnCall(expr)
 		}
-		return accountValue{Name: r}, nil
 	}
+
+	r, err := st.compileExpr(expr)
+	if err != nil {
+		return accountValue{}, err
+	}
+	return accountValue{Name: r}, nil
 }
 
 // compileScopedFnCall compiles a scoped(account, scope) call into the (name,
