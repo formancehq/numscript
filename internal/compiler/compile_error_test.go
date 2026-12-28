@@ -26,8 +26,14 @@ func TestE2E_RejectsUnboundVariable(t *testing.T) {
 func TestMetaIsNotCompiledAsScoped(t *testing.T) {
 	featureFlags := map[string]struct{}{flags.ExperimentalScopedFunction: {}}
 	for _, script := range []string{
-		`send [C 10] (source = @world destination = meta(@a, "k"))`,
-		`send [C 10] (source = meta(@a, "k") destination = @d)`,
+		`send [C 10] (
+			source = @world
+			destination = meta(@a, "k")
+		)`,
+		`send [C 10] (
+			source = meta(@a, "k")
+			destination = @d
+		)`,
 	} {
 		parsed := parser.Parse(script)
 		require.Empty(t, parsed.Errors)
