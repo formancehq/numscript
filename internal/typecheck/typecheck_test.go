@@ -75,6 +75,21 @@ func TestUnknownFunction(t *testing.T) {
 	require.Equal(t, []typecheck.ErrorKind{typecheck.UnknownFunction{Name: "nope"}}, kinds(res))
 }
 
+func TestFunctionInTheWrongContext(t *testing.T) {
+	for _, tc := range []struct{ script, name, context string }{
+		{`balance(@a, USD)`, "balance", "value"},
+		{`meta(@a, "k")`, "meta", "value"},
+		{`set_tx_meta("k", set_tx_meta("a", "b"))`, "set_tx_meta", "statement"},
+		{`vars { account $a = set_tx_meta("a", "b") }`, "set_tx_meta", "statement"},
+		{`send set_tx_meta("a", "b") (source = @world destination = @b)`, "set_tx_meta", "statement"},
+		{`send [USD 1] (source = @world destination = set_tx_meta("a", "b"))`, "set_tx_meta", "statement"},
+	} {
+		require.Equal(t, []typecheck.ErrorKind{
+			typecheck.UnknownFunction{Name: tc.name, WrongContext: tc.context},
+		}, kinds(check(t, tc.script)), tc.script)
+	}
+}
+
 func TestBadArity(t *testing.T) {
 	res := check(t, `vars { monetary $m = balance(@a) }`)
 	require.Equal(t, []typecheck.ErrorKind{typecheck.BadArity{Expected: 2, Actual: 1}}, kinds(res))

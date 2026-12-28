@@ -61,7 +61,7 @@ type (
 	BadArity        struct{ Expected, Actual int }
 	// UnknownFunction is either a truly-unknown name (WrongContext == "") or a
 	// known builtin used in the wrong context (WrongContext is the context it
-	// belongs to, e.g. "statement"). typecheck only ever emits the former.
+	// belongs to: "statement" or "value").
 	UnknownFunction   struct{ Name, WrongContext string }
 	DuplicateVariable struct{ Name string }
 )
@@ -202,6 +202,7 @@ func (c *checker) checkStatement(statement parser.Statement) {
 		c.checkDestination(statement.Destination)
 
 	case *parser.FnCall:
+		c.checkFnCallContext(statement, true)
 		c.checkFnCallArity(statement)
 	}
 }
@@ -409,8 +410,24 @@ func (c *checker) checkFnCall(fnCall *parser.FnCall) Type {
 			ret = TypeAny
 		}
 	}
+	c.checkFnCallContext(fnCall, false)
 	c.checkFnCallArity(fnCall)
 	return ret
+}
+
+// checkFnCallContext rejects a builtin that returns a value used as a statement,
+// and one that returns nothing used as an expression. Unknown functions are
+// reported by checkFnCallArity.
+func (c *checker) checkFnCallContext(fnCall *parser.FnCall, isStatement bool) {
+	sig, ok := builtinSigs[fnCall.Caller.Name]
+	if !ok || isStatement == (sig.ret == "") {
+		return
+	}
+	context := "statement"
+	if isStatement {
+		context = "value"
+	}
+	c.push(fnCall.Caller.Range, UnknownFunction{Name: fnCall.Caller.Name, WrongContext: context})
 }
 
 func (c *checker) checkFnCallArity(fnCall *parser.FnCall) {
