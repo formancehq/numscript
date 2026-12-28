@@ -166,6 +166,12 @@ func (c *checker) checkProgram(program parser.Program) {
 				c.push(varDecl.Type.Range, InvalidType{Name: varDecl.Type.Name})
 			}
 
+			// The origin can't refer to the variable it initialises, so check it
+			// before declaring the name.
+			if varDecl.Origin != nil && varDecl.Type != nil {
+				c.checkExpr(*varDecl.Origin, varDecl.Type.Name)
+			}
+
 			if varDecl.Name != nil {
 				if _, dup := c.declared[varDecl.Name.Name]; dup {
 					c.push(varDecl.Name.Range, DuplicateVariable{Name: varDecl.Name.Name})
@@ -175,10 +181,6 @@ func (c *checker) checkProgram(program parser.Program) {
 						c.varTypes[varDecl.Name.Name] = varDecl.Type.Name
 					}
 				}
-			}
-
-			if varDecl.Origin != nil && varDecl.Type != nil {
-				c.checkExpr(*varDecl.Origin, varDecl.Type.Name)
 			}
 		}
 	}

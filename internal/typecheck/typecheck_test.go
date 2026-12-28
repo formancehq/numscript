@@ -48,6 +48,20 @@ func TestUnboundVariable(t *testing.T) {
 	require.Equal(t, []typecheck.ErrorKind{typecheck.UnboundVariable{Name: "nope", Type: typecheck.TypeAccount}}, kinds(res))
 }
 
+func TestVariableCannotReferToItself(t *testing.T) {
+	want := []typecheck.ErrorKind{typecheck.UnboundVariable{Name: "a", Type: typecheck.TypeAccount}}
+	require.Equal(t, want, kinds(check(t, `
+		vars {
+			account $a = $a
+		}
+	`)))
+	require.Equal(t, want, kinds(check(t, `
+		vars {
+			account $a = meta($a, "k")
+		}
+	`)))
+}
+
 func TestTypeMismatch(t *testing.T) {
 	// a string var used where an account is expected
 	res := check(t, `vars { string $s } send [C 10] (source = $s destination = @d)`)
