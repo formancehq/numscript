@@ -80,9 +80,17 @@ func TestFunctionInTheWrongContext(t *testing.T) {
 		{`balance(@a, USD)`, "balance", "value"},
 		{`meta(@a, "k")`, "meta", "value"},
 		{`set_tx_meta("k", set_tx_meta("a", "b"))`, "set_tx_meta", "statement"},
-		{`vars { account $a = set_tx_meta("a", "b") }`, "set_tx_meta", "statement"},
-		{`send set_tx_meta("a", "b") (source = @world destination = @b)`, "set_tx_meta", "statement"},
-		{`send [USD 1] (source = @world destination = set_tx_meta("a", "b"))`, "set_tx_meta", "statement"},
+		{`vars {
+			account $a = set_tx_meta("a", "b")
+		}`, "set_tx_meta", "statement"},
+		{`send set_tx_meta("a", "b") (
+			source = @world
+			destination = @b
+		)`, "set_tx_meta", "statement"},
+		{`send [USD 1] (
+			source = @world
+			destination = set_tx_meta("a", "b")
+		)`, "set_tx_meta", "statement"},
 	} {
 		require.Equal(t, []typecheck.ErrorKind{
 			typecheck.UnknownFunction{Name: tc.name, WrongContext: tc.context},
