@@ -109,9 +109,9 @@ func fromIRError(err error) CompilerError {
 	return InternalError{Err: err}
 }
 
-// unsupportedNode reports an AST node, operator or builtin name missing from a
+// newUnsupportedNodeError reports an AST node, operator or builtin name missing from a
 // switch that is meant to be exhaustive.
-func unsupportedNode(rng parser.Range, node any) InternalError {
+func newUnsupportedNodeError(rng parser.Range, node any) InternalError {
 	return InternalError{Range: rng, Err: fmt.Errorf("unsupported node %#v", node)}
 }
 

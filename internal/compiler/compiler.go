@@ -115,7 +115,7 @@ func (st *state) compileAllot(amount ir.Reg, allotments []parser.AllotmentValue)
 			}
 			remainingIdx = i
 		default:
-			return nil, unsupportedNode(parser.Range{}, al)
+			return nil, newUnsupportedNodeError(parser.Range{}, al)
 		}
 	}
 
@@ -381,7 +381,7 @@ func (st *state) compileExpr(expr parser.ValueExpr) (ir.Reg, CompilerError) {
 			})
 
 		default:
-			return 0, unsupportedNode(expr.Range, expr.Operator)
+			return 0, newUnsupportedNodeError(expr.Range, expr.Operator)
 		}
 
 	case *parser.Prefix:
@@ -396,14 +396,14 @@ func (st *state) compileExpr(expr parser.ValueExpr) (ir.Reg, CompilerError) {
 			})
 
 		default:
-			return 0, unsupportedNode(expr.Range, expr.Operator)
+			return 0, newUnsupportedNodeError(expr.Range, expr.Operator)
 		}
 
 	case *parser.FnCall:
 		return st.compileFnCall(expr)
 
 	default:
-		return 0, unsupportedNode(expr.GetRange(), expr)
+		return 0, newUnsupportedNodeError(expr.GetRange(), expr)
 	}
 }
 
@@ -434,7 +434,7 @@ func (st *state) compileFnCall(expr *parser.FnCall) (ir.Reg, CompilerError) {
 		return 0, InternalError{Range: expr.Range, Err: errors.New("scoped account compiled as a plain value")}
 
 	default:
-		return 0, unsupportedNode(expr.Range, expr.Caller.Name)
+		return 0, newUnsupportedNodeError(expr.Range, expr.Caller.Name)
 	}
 }
 
@@ -482,7 +482,7 @@ func (st *state) compileMonetaryExpr(expr parser.ValueExpr) (monetaryValue, Comp
 		case parser.InfixOperatorMinus:
 			op = ir.OpSubInt{}
 		default:
-			return monetaryValue{}, unsupportedNode(expr.Range, expr.Operator)
+			return monetaryValue{}, newUnsupportedNodeError(expr.Range, expr.Operator)
 		}
 		amount := st.PushWithDest(func(dest ir.Reg) ir.Instr {
 			return ir.BinaryOp{Op: op, Left: left.Amount, Right: right.Amount, Dest: dest}
@@ -492,7 +492,7 @@ func (st *state) compileMonetaryExpr(expr parser.ValueExpr) (monetaryValue, Comp
 
 	case *parser.Prefix:
 		if expr.Operator != parser.PrefixOperatorMinus {
-			return monetaryValue{}, unsupportedNode(expr.Range, expr.Operator)
+			return monetaryValue{}, newUnsupportedNodeError(expr.Range, expr.Operator)
 		}
 		arg, err := st.compileMonetaryExpr(expr.Expr)
 		if err != nil {
@@ -507,7 +507,7 @@ func (st *state) compileMonetaryExpr(expr parser.ValueExpr) (monetaryValue, Comp
 		return st.compileMonetaryFnCall(expr)
 
 	default:
-		return monetaryValue{}, unsupportedNode(expr.GetRange(), expr)
+		return monetaryValue{}, newUnsupportedNodeError(expr.GetRange(), expr)
 	}
 }
 
@@ -558,7 +558,7 @@ func (st *state) compileMonetaryFnCall(expr *parser.FnCall) (monetaryValue, Comp
 		return monetaryValue{}, InvalidMetaPosition{Range: expr.Range}
 
 	default:
-		return monetaryValue{}, unsupportedNode(expr.Range, expr.Caller.Name)
+		return monetaryValue{}, newUnsupportedNodeError(expr.Range, expr.Caller.Name)
 	}
 }
 
@@ -969,7 +969,7 @@ func (st *state) compileSource(
 		return 0, FeatureNotImplemented{Range: src.GetRange(), Feature: "scaling"}
 
 	default:
-		return 0, unsupportedNode(src.GetRange(), src)
+		return 0, newUnsupportedNodeError(src.GetRange(), src)
 	}
 }
 
@@ -1118,7 +1118,7 @@ func (st *state) compileDestination(
 		return nil
 
 	default:
-		return unsupportedNode(dest.GetRange(), dest)
+		return newUnsupportedNodeError(dest.GetRange(), dest)
 	}
 
 	return nil
@@ -1145,7 +1145,7 @@ func (st *state) compileKeptOrDestination(
 		return nil
 
 	default:
-		return unsupportedNode(parser.Range{}, keptOrDest)
+		return newUnsupportedNodeError(parser.Range{}, keptOrDest)
 	}
 }
 
@@ -1179,7 +1179,7 @@ func (st *state) compileSentValue(
 		return st.compileSource(nil, source)
 
 	default:
-		return 0, unsupportedNode(sentValue.GetRange(), sentValue)
+		return 0, newUnsupportedNodeError(sentValue.GetRange(), sentValue)
 	}
 
 }
@@ -1218,7 +1218,7 @@ func (st *state) compileStatements(stmt parser.Statement) CompilerError {
 			}
 			assetReg = r
 		default:
-			return unsupportedNode(stmt.SentValue.GetRange(), stmt.SentValue)
+			return newUnsupportedNodeError(stmt.SentValue.GetRange(), stmt.SentValue)
 		}
 
 		acc, err := st.compileAccountExpr(stmt.Account)
@@ -1258,11 +1258,11 @@ func (st *state) compileStatements(stmt parser.Statement) CompilerError {
 			return nil
 
 		default:
-			return unsupportedNode(stmt.Range, stmt.Caller.Name)
+			return newUnsupportedNodeError(stmt.Range, stmt.Caller.Name)
 		}
 
 	default:
-		return unsupportedNode(stmt.GetRange(), stmt)
+		return newUnsupportedNodeError(stmt.GetRange(), stmt)
 	}
 }
 
@@ -1478,7 +1478,7 @@ func (st *state) compileMetaVar(decl parser.VarDeclaration, fnCall *parser.FnCal
 	case typecheck.TypePortion:
 		typ = ir.MetaPortion{}
 	default:
-		return unsupportedNode(decl.Type.Range, decl.Type.Name)
+		return newUnsupportedNodeError(decl.Type.Range, decl.Type.Name)
 	}
 
 	st.vars[decl.Name.Name] = scalarValue(st.PushWithDest(func(dest ir.Reg) ir.Instr {
@@ -1513,7 +1513,7 @@ func (st *state) compileExternalVar(decl parser.VarDeclaration) CompilerError {
 		st.vars[name] = monValue(monetaryValue{Asset: asset, Amount: amount})
 
 	default:
-		return unsupportedNode(decl.Type.Range, decl.Type.Name)
+		return newUnsupportedNodeError(decl.Type.Range, decl.Type.Name)
 	}
 
 	return nil
