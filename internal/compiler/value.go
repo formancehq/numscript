@@ -36,3 +36,12 @@ func scalarValue(r ir.Reg) value { return value{Reg: r} }
 func monValue(m monetaryValue) value { return value{Mon: &m} }
 
 func accValue(a accountValue) value { return value{Acc: &a} }
+
+// externalVar is a var read from the vars payload: its type and its index in the
+// payload's pools. A portion takes two consecutive int slots, a monetary one of
+// each.
+type externalVar struct {
+	typ      string
+	strIndex int
+	intIndex int
+}
