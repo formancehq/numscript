@@ -66,6 +66,15 @@ func (e InvalidNumberLiteral) Error() string {
 	return fmt.Sprintf("invalid number literal: '%s'", e.Source)
 }
 
+type InvalidBoolLiteral struct {
+	parser.Range
+	Source string
+}
+
+func (e InvalidBoolLiteral) Error() string {
+	return fmt.Sprintf("invalid bool literal: '%s'", e.Source)
+}
+
 type MetadataNotFound struct {
 	parser.Range
 	Account string

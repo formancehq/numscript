@@ -1,0 +1,17 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "featureFlags": ["experimental-bool"],
+  "testCases": [
+    {
+      "it": "-",
+      "variables": { "t": "true", "f": "false", "n": "42" },
+      "expect.txMetadata": [
+        { "key": "or_and", "value": "true" },
+        { "key": "not_eq", "value": "false" },
+        { "key": "plus_eq", "value": "true" },
+        { "key": "eq_and", "value": "true" },
+        { "key": "parens", "value": "true" }
+      ]
+    }
+  ]
+}

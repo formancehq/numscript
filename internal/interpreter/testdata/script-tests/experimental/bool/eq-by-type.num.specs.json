@@ -1,0 +1,75 @@
+{
+  "$schema": "https://raw.githubusercontent.com/formancehq/numscript/main/v1.specs.schema.json",
+  "featureFlags": ["experimental-bool"],
+  "testCases": [
+    {
+      "it": "is true when both sides hold the same value",
+      "variables": {
+        "n": "42",
+        "s": "abc",
+        "a": "USD/2",
+        "acc": "alice",
+        "p": "2/4",
+        "m": "USD/2 100",
+        "b": "true"
+      },
+      "expect.txMetadata": [
+        { "key": "number", "value": "true" },
+        { "key": "number_neq", "value": "false" },
+        { "key": "string", "value": "true" },
+        { "key": "asset", "value": "true" },
+        { "key": "account", "value": "true" },
+        { "key": "portion", "value": "true" },
+        { "key": "portion_pct", "value": "true" },
+        { "key": "monetary", "value": "true" },
+        { "key": "bool", "value": "true" }
+      ]
+    },
+    {
+      "it": "is false when the values differ",
+      "variables": {
+        "n": "41",
+        "s": "abcd",
+        "a": "EUR/2",
+        "acc": "bob",
+        "p": "1/3",
+        "m": "USD/2 99",
+        "b": "true"
+      },
+      "expect.txMetadata": [
+        { "key": "number", "value": "false" },
+        { "key": "number_neq", "value": "true" },
+        { "key": "string", "value": "false" },
+        { "key": "asset", "value": "false" },
+        { "key": "account", "value": "false" },
+        { "key": "portion", "value": "false" },
+        { "key": "portion_pct", "value": "false" },
+        { "key": "monetary", "value": "false" },
+        { "key": "bool", "value": "false" }
+      ]
+    },
+    {
+      "it": "is false on monetaries of different assets, even with the same amount",
+      "variables": {
+        "n": "42",
+        "s": "abc",
+        "a": "USD/2",
+        "acc": "alice",
+        "p": "1/2",
+        "m": "EUR/2 100",
+        "b": "false"
+      },
+      "expect.txMetadata": [
+        { "key": "number", "value": "true" },
+        { "key": "number_neq", "value": "false" },
+        { "key": "string", "value": "true" },
+        { "key": "asset", "value": "true" },
+        { "key": "account", "value": "true" },
+        { "key": "portion", "value": "true" },
+        { "key": "portion_pct", "value": "true" },
+        { "key": "monetary", "value": "false" },
+        { "key": "bool", "value": "false" }
+      ]
+    }
+  ]
+}

@@ -140,6 +140,7 @@ func (i MetaMonetary) String() string {
 func (MetaStr) String() string     { return "str" }
 func (MetaInt) String() string     { return "int" }
 func (MetaPortion) String() string { return "portion" }
+func (MetaBool) String() string    { return "bool" }
 
 func (i FetchBalance) String() string {
 	s := fmt.Sprintf("%s = balance(%s, %s)", i.Dest, i.Account, i.Asset)

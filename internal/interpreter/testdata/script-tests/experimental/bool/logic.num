@@ -1,0 +1,10 @@
+vars {
+  bool $x
+  bool $y
+}
+
+set_tx_meta("and", $x && $y)
+set_tx_meta("or", $x || $y)
+set_tx_meta("not", !$x)
+set_tx_meta("eq", $x == $y)
+set_tx_meta("neq", $x != $y)

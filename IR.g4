@@ -58,7 +58,7 @@ WS: [ \t]+ -> skip;
 NEWLINE: [\r\n]+ -> skip;
 
 // Must come before IDENTIFIER so keywords are not swallowed
-TYPE_KEYWORD: 'int' | 'str' | 'portion' | 'monetary';
+TYPE_KEYWORD: 'int' | 'str' | 'portion' | 'monetary' | 'bool';
 BOOL: 'true' | 'false';
 
 REG: '$' [a-zA-Z_] [a-zA-Z0-9_]*;

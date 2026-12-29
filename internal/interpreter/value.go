@@ -17,6 +17,7 @@ type Value interface {
 type String string
 type Asset string
 type Portion big.Rat
+type Bool bool
 
 // AccountAddress is an account, optionally partitioned by a scope. The scope is
 // a separate dimension of the account rather than part of its name, so it is
@@ -38,6 +39,7 @@ func (MonetaryInt) value()    {}
 func (Monetary) value()       {}
 func (Portion) value()        {}
 func (Asset) value()          {}
+func (Bool) value()           {}
 
 func NewAccountAddress(src string) (AccountAddress, InterpreterError) {
 	if !funds.ValidateAccount(src) {
@@ -78,7 +80,7 @@ func MetaString(v Value) string {
 	case Asset:
 		return string(v)
 	default:
-		// the remaining types (MonetaryInt, Monetary, Portion) already render
+		// the remaining types (MonetaryInt, Monetary, Portion, Bool) already render
 		// without delimiters
 		return v.String()
 	}
@@ -111,6 +113,23 @@ func (p Portion) String() string {
 
 func (v Asset) String() string {
 	return string(v)
+}
+
+func (v Bool) String() string {
+	if v {
+		return "true"
+	}
+	return "false"
+}
+
+func expectBool(v Value, r parser.Range) (Bool, InterpreterError) {
+	switch v := v.(type) {
+	case Bool:
+		return v, nil
+
+	default:
+		return false, TypeError{Expected: analysis.TypeBool, Value: v, Range: r}
+	}
 }
 
 func expectMonetary(v Value, r parser.Range) (Monetary, InterpreterError) {

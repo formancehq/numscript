@@ -42,6 +42,18 @@ func ValidatePosting(p Posting) bool {
 		ValidateAsset(p.Asset) && ValidateColor(p.Color)
 }
 
+// ParseBool accepts exactly "true" and "false".
+func ParseBool(s string) (bool, bool) {
+	switch s {
+	case "true":
+		return true, true
+	case "false":
+		return false, true
+	default:
+		return false, false
+	}
+}
+
 // ParseNumber parses a base-10 integer (arbitrary precision).
 func ParseNumber(s string) (*big.Int, bool) {
 	return new(big.Int).SetString(s, 10)

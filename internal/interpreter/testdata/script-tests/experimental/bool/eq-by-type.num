@@ -1,0 +1,19 @@
+vars {
+  number $n
+  string $s
+  asset $a
+  account $acc
+  portion $p
+  monetary $m
+  bool $b
+}
+
+set_tx_meta("number", $n == 42)
+set_tx_meta("number_neq", $n != 42)
+set_tx_meta("string", $s == "abc")
+set_tx_meta("asset", $a == USD/2)
+set_tx_meta("account", $acc == @alice)
+set_tx_meta("portion", $p == 1/2)
+set_tx_meta("portion_pct", $p == 50%)
+set_tx_meta("monetary", $m == [USD/2 100])
+set_tx_meta("bool", $b == ($n == 42))
