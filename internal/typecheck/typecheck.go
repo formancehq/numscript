@@ -61,7 +61,7 @@ type (
 	BadArity        struct{ Expected, Actual int }
 	// UnknownFunction is either a truly-unknown name (WrongContext == "") or a
 	// known builtin used in the wrong context (WrongContext is the context it
-	// belongs to, e.g. "statement"). typecheck only ever emits the former.
+	// belongs to: "statement" or "value").
 	UnknownFunction   struct{ Name, WrongContext string }
 	DuplicateVariable struct{ Name string }
 )
@@ -114,20 +114,25 @@ type Error struct {
 
 // --- builtin function signatures
 
-type fnSig struct {
-	params []Type
-	ret    Type // "" for statement functions (no return)
+// statementFns are the functions called as statements. They don't return a value.
+var statementFns = map[string][]Type{
+	builtins.SetTxMeta:      {TypeString, TypeAny},
+	builtins.SetAccountMeta: {TypeAccount, TypeString, TypeAny},
 }
 
-var builtinSigs = map[string]fnSig{
-	builtins.SetTxMeta:      {params: []Type{TypeString, TypeAny}},
-	builtins.SetAccountMeta: {params: []Type{TypeAccount, TypeString, TypeAny}},
-	builtins.Meta:           {params: []Type{TypeAccount, TypeString}, ret: TypeAny},
-	builtins.Balance:        {params: []Type{TypeAccount, TypeAsset}, ret: TypeMonetary},
-	builtins.Overdraft:      {params: []Type{TypeAccount, TypeAsset}, ret: TypeMonetary},
-	builtins.GetAsset:       {params: []Type{TypeMonetary}, ret: TypeAsset},
-	builtins.GetAmount:      {params: []Type{TypeMonetary}, ret: TypeNumber},
-	builtins.Scoped:         {params: []Type{TypeAccount, TypeString}, ret: TypeAccount},
+type exprFnSig struct {
+	params []Type
+	ret    Type
+}
+
+// exprFns are the functions called as expressions.
+var exprFns = map[string]exprFnSig{
+	builtins.Meta:      {params: []Type{TypeAccount, TypeString}, ret: TypeAny},
+	builtins.Balance:   {params: []Type{TypeAccount, TypeAsset}, ret: TypeMonetary},
+	builtins.Overdraft: {params: []Type{TypeAccount, TypeAsset}, ret: TypeMonetary},
+	builtins.GetAsset:  {params: []Type{TypeMonetary}, ret: TypeAsset},
+	builtins.GetAmount: {params: []Type{TypeMonetary}, ret: TypeNumber},
+	builtins.Scoped:    {params: []Type{TypeAccount, TypeString}, ret: TypeAccount},
 }
 
 // --- Result / entrypoint
@@ -202,7 +207,7 @@ func (c *checker) checkStatement(statement parser.Statement) {
 		c.checkDestination(statement.Destination)
 
 	case *parser.FnCall:
-		c.checkFnCallArity(statement)
+		c.checkStatementFnCall(statement)
 	}
 }
 
@@ -374,7 +379,7 @@ func (c *checker) synthTypeInner(lit parser.ValueExpr, hint Type) Type {
 		return TypeString
 
 	case *parser.FnCall:
-		return c.checkFnCall(lit)
+		return c.checkExprFnCall(lit)
 
 	default:
 		return TypeAny
@@ -401,19 +406,45 @@ func (c *checker) checkHasOneOfTypes(expr parser.ValueExpr, allowed []Type) Type
 	return TypeAny
 }
 
-func (c *checker) checkFnCall(fnCall *parser.FnCall) Type {
-	ret := TypeAny
-	if sig, ok := builtinSigs[fnCall.Caller.Name]; ok {
-		ret = sig.ret
-		if ret == "" {
-			ret = TypeAny
+func (c *checker) checkStatementFnCall(fnCall *parser.FnCall) {
+	params, ok := statementFns[fnCall.Caller.Name]
+	if !ok {
+		wrongContext := ""
+		if _, isExprFn := exprFns[fnCall.Caller.Name]; isExprFn {
+			wrongContext = "value"
 		}
+		c.checkUnresolvedFnCall(fnCall, wrongContext)
+		return
 	}
-	c.checkFnCallArity(fnCall)
-	return ret
+	c.checkFnCallArgs(fnCall, params)
 }
 
-func (c *checker) checkFnCallArity(fnCall *parser.FnCall) {
+func (c *checker) checkExprFnCall(fnCall *parser.FnCall) Type {
+	sig, ok := exprFns[fnCall.Caller.Name]
+	if !ok {
+		wrongContext := ""
+		if _, isStatementFn := statementFns[fnCall.Caller.Name]; isStatementFn {
+			wrongContext = "statement"
+		}
+		c.checkUnresolvedFnCall(fnCall, wrongContext)
+		return TypeAny
+	}
+	c.checkFnCallArgs(fnCall, sig.params)
+	return sig.ret
+}
+
+// checkUnresolvedFnCall reports a function that can't be called here. Its
+// arguments are still checked, against no particular type.
+func (c *checker) checkUnresolvedFnCall(fnCall *parser.FnCall, wrongContext string) {
+	for _, arg := range fnCall.Args {
+		if arg != nil {
+			c.checkExpr(arg, TypeAny)
+		}
+	}
+	c.push(fnCall.Caller.Range, UnknownFunction{Name: fnCall.Caller.Name, WrongContext: wrongContext})
+}
+
+func (c *checker) checkFnCallArgs(fnCall *parser.FnCall, params []Type) {
 	var validArgs []parser.ValueExpr
 	for _, arg := range fnCall.Args {
 		if arg != nil {
@@ -421,16 +452,7 @@ func (c *checker) checkFnCallArity(fnCall *parser.FnCall) {
 		}
 	}
 
-	sig, resolved := builtinSigs[fnCall.Caller.Name]
-	if !resolved {
-		for _, arg := range validArgs {
-			c.checkExpr(arg, TypeAny)
-		}
-		c.push(fnCall.Caller.Range, UnknownFunction{Name: fnCall.Caller.Name})
-		return
-	}
-
-	expected := len(sig.params)
+	expected := len(params)
 	actual := len(validArgs)
 	if actual < expected {
 		c.push(fnCall.Range, BadArity{Expected: expected, Actual: actual})
@@ -443,8 +465,8 @@ func (c *checker) checkFnCallArity(fnCall *parser.FnCall) {
 
 	for i, arg := range validArgs {
 		want := TypeAny
-		if i < len(sig.params) {
-			want = sig.params[i]
+		if i < len(params) {
+			want = params[i]
 		}
 		c.checkExpr(arg, want)
 	}
