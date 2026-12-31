@@ -48,15 +48,14 @@ Two properties come for free rather than as their own pass:
   never written. `ir.Typecheck` covers the same ground one level up, on the IR,
   where a register still has a name.
 - **Termination.** Jump deltas are unsigned and relative to the following
-  instruction, so a backward jump cannot be encoded. This is also what makes the
-  definite-assignment dataflow a single ordered pass rather than a worklist:
-  every predecessor of a step is earlier in the stream.
+  instruction, so a backward jump cannot be encoded. Every predecessor occurs
+  before its target. The verifier can therefore check definite assignment and
+  mark balance together in one forward scan.
 
 ### Mark discipline
 
-`Op_MarkPush`/`Op_MarkEnd` take no operand, so mark depth is a function of
-position in the instruction stream. The pass carries a depth along the same
-forward dataflow as definite assignment, and rejects a program where:
+The verifier tracks the number of open marks alongside the set of assigned
+registers. It rejects a program if any of the following conditions hold.
 
 - predecessors disagree on the depth at a join,
 - an `Op_MarkEnd` runs at depth 0,
@@ -110,15 +109,18 @@ bytecode is nearly always the compiler's own.
 
 ### Cost
 
-Definite assignment updates one 136-byte bitset in place along straight-line
-code. Each pending jump target holds one extra bitset. If several jumps
-share a target, the verifier intersects their sets with a bitwise AND.
-At the target it merges the saved set with any reachable fallthrough path
-and discards the snapshot.
+Along straight-line code the verifier updates one 136-byte assignment
+bitset and a mark depth in place. Each pending jump target holds a snapshot.
+Jumps to the same target intersect their bitsets and record the first pair
+of conflicting depths, if any. At the target the verifier includes any
+reachable fallthrough path and discards the snapshot.
 
-The number of live bitsets depends on how many distinct jump targets are
-pending at once. The decoded instructions and the control-flow graph used
-for mark balance still take linear space in the size of the program.
+The verifier reports mark errors in instruction order. It retains the first
+one until the scan finishes because assignment errors take priority.
+
+The number of live snapshots depends on how many distinct jump targets are
+pending at once. The decoded instructions and instruction boundary table
+still take linear space in the size of the program.
 
 ## What keeps it honest
 
