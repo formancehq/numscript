@@ -2,6 +2,7 @@ package ir
 
 import (
 	"fmt"
+	"math"
 	"slices"
 
 	"github.com/formancehq/numscript/internal/vm"
@@ -10,6 +11,7 @@ import (
 // inputLoad describes an immutable input that defines its register exactly once.
 type inputLoad struct {
 	pos   int
+	uses  int // total operand references, excluding the defining load
 	op    vm.Opcode
 	index uint16
 }
@@ -31,7 +33,8 @@ type inputLoad struct {
 type regPool struct {
 	name     string
 	scanning bool
-	curPos   int // current instruction position, set by the assembler driver
+	next     byte // next unused slot, capped at maxReg
+	curPos   int  // current instruction position, set by the assembler driver
 
 	// Shared between the scan and allocation passes.
 	lastUse map[Reg]int
@@ -40,7 +43,7 @@ type regPool struct {
 	// allocation mode
 	indexByReg  map[Reg]byte
 	freeList    []byte
-	next        int
+	minUses     int              // lower bound on total uses among resident inputs
 	pendingFree map[Reg]struct{} // regs to free once endInstr() runs for curPos
 }
 
@@ -51,6 +54,7 @@ func newScanRegPool(name string) regPool {
 func newAllocRegPool(name string, lastUse map[Reg]int) regPool {
 	return regPool{
 		name:        name,
+		minUses:     math.MaxInt,
 		lastUse:     lastUse,
 		indexByReg:  map[Reg]byte{},
 		pendingFree: map[Reg]struct{}{},
@@ -84,6 +88,12 @@ func (b *regPool) endInstr() {
 
 func (b *regPool) index(a *assembler, r Reg) (byte, error) {
 	if b.scanning {
+		if len(b.inputs) != 0 {
+			if input, ok := b.inputs[r]; ok && input.pos != b.curPos {
+				input.uses++
+				b.inputs[r] = input
+			}
+		}
 		b.lastUse[r] = b.curPos
 		return 0, nil
 	}
@@ -120,7 +130,7 @@ func (b *regPool) takeSlot(instr Instr) (byte, error) {
 		return idx, nil
 	}
 	if b.next < maxReg {
-		idx := byte(b.next)
+		idx := b.next
 		b.next++
 		return idx, nil
 	}
@@ -152,4 +162,42 @@ func (b *regPool) evict(operands []Reg) (byte, bool) {
 	idx := b.indexByReg[victim]
 	delete(b.indexByReg, victim)
 	return idx, true
+}
+
+// admit reserves space for an incoming input. At a full bank, only
+// displace a reloadable input with strictly fewer uses. Ordinary slot
+// requests still use evict's last-use rule.
+func (b *regPool) admit(incoming inputLoad) bool {
+	if b.next < maxReg || len(b.freeList) > 0 {
+		b.minUses = min(b.minUses, incoming.uses)
+		return true
+	}
+	if incoming.uses <= 1 || incoming.uses <= b.minUses {
+		return false
+	}
+
+	var victim Reg
+	fewest, furthest := math.MaxInt, -1
+	for r := range b.indexByReg {
+		resident, ok := b.inputs[r]
+		if !ok || resident.uses > fewest {
+			continue
+		}
+		// Among equally frequent inputs, use the same deterministic
+		// tie-breakers as evict.
+		end := b.lastUse[r]
+		if resident.uses < fewest || end > furthest || end == furthest && r < victim {
+			victim, fewest, furthest = r, resident.uses, end
+		}
+	}
+	// Removing the minimum or replacing it with a more frequent input
+	// can only raise the true minimum. Keeping the old bound may cost
+	// one extra scan, which refreshes it here.
+	b.minUses = fewest
+	if incoming.uses <= fewest {
+		return false
+	}
+	b.freeList = append(b.freeList, b.indexByReg[victim])
+	delete(b.indexByReg, victim)
+	return true
 }
