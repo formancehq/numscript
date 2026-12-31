@@ -178,75 +178,113 @@ func (p Program) maxReg(bank regBank) int {
 }
 
 func verify(p Program) (programInfo, error) {
-	instrs := p.Instructions
-	n := len(instrs)
+	pending := make(map[int]jumpTarget)
+	var info programInfo
+	path := pathState{live: true}
+	n := len(p.Instructions)
 
-	// boundary[i] is true when i starts an instruction; the ext word of a
-	// two-word instruction is deliberately not a boundary
-	boundary := make([]bool, n+1)
-	boundary[n] = true // jumping past the last instruction halts, which is fine
-
-	var steps []step
-
-	for i := 0; i < n; {
-		op := instrs[i].Opcode
-		w := instrWords(op)
-		if i+w > n {
-			return programInfo{}, fmt.Errorf("truncated instruction at %d: opcode 0x%02X needs %d words", i, op, w)
+	// Preserve the verifier's error priority: decode, bounds (including
+	// jump targets, in source order), definite assignment, mark balance.
+	boundsAt := n
+	var boundsErr, readErr error
+	for pc := 0; pc < n; {
+		ins := p.Instructions[pc]
+		w := instrWords(ins.Opcode)
+		next := pc + w
+		if next > n {
+			return programInfo{}, fmt.Errorf("truncated instruction at %d: opcode 0x%02X needs %d words", pc, ins.Opcode, w)
 		}
 		var ext Instruction
 		if w == 2 {
-			ext = instrs[i+1]
+			ext = p.Instructions[pc+1]
+			// A forward jump can land inside an instruction only on its
+			// extension word. Compare jump sources, not discovery order.
+			if j, ok := pending[pc+1]; ok && j.from < boundsAt {
+				boundsAt = j.from
+				boundsErr = fmt.Errorf("at instruction %d: jump to %d lands inside an instruction", j.from, pc+1)
+			}
 		}
-		d, err := decodeInstr(instrs[i], ext)
+		d, err := decodeInstr(ins, ext)
 		if err != nil {
-			return programInfo{}, fmt.Errorf("at instruction %d: %w", i, err)
+			return programInfo{}, fmt.Errorf("at instruction %d: %w", pc, err)
 		}
-		boundary[i] = true
-		steps = append(steps, step{at: i, words: w, d: d})
-		i += w
+		st := step{at: pc, words: w, d: d}
+		pc = next
+
+		// Keep decoding after an error. An earlier jump can still land
+		// inside a later instruction, and decode errors take priority.
+		if boundsErr != nil {
+			continue
+		}
+		if err := st.checkBounds(&p, &info); err != nil {
+			boundsErr, boundsAt = err, st.at
+			continue
+		}
+
+		dest, ok := pending[st.at]
+		if ok {
+			delete(pending, st.at)
+		}
+		target := st.target()
+		if readErr == nil {
+			exits := target >= n || (next == n && !d.noFallThrough)
+			readErr = path.advance(&st, dest.saved, exits)
+		}
+		if target >= 0 && target < n {
+			j, seen := pending[target]
+			if !seen {
+				j.from = st.at
+			}
+			if readErr == nil && path.live {
+				j.merge(&path)
+			}
+			pending[target] = j
+		}
+		if d.noFallThrough {
+			path.live = false
+		}
 	}
+	if boundsErr != nil {
+		return programInfo{}, boundsErr
+	}
+	if readErr != nil {
+		return programInfo{}, readErr
+	}
+	if path.markErr != nil {
+		return programInfo{}, path.markErr
+	}
+	return info, nil
+}
 
-	info := programInfo{}
-	for _, st := range steps {
-		d := st.d
-
-		for _, r := range append(append([]regRef{}, d.reads...), d.writes...) {
+func (st *step) checkBounds(p *Program, info *programInfo) error {
+	d := &st.d
+	for _, regs := range [2][]regRef{d.reads, d.writes} {
+		for _, r := range regs {
 			if r.bank == bankCurrentAsset {
 				continue
 			}
 			if r.index >= p.maxReg(r.bank) {
-				return programInfo{}, fmt.Errorf(
+				return fmt.Errorf(
 					"at instruction %d: %s is beyond the program's declared %d %s registers",
 					st.at, r, p.maxReg(r.bank), r.bank)
 			}
 		}
-
-		if d.constInt >= len(p.IntsPool) {
-			return programInfo{}, fmt.Errorf("at instruction %d: int constant %d out of range (pool size %d)", st.at, d.constInt, len(p.IntsPool))
-		}
-		if d.constStr >= len(p.StringsPool) {
-			return programInfo{}, fmt.Errorf("at instruction %d: string constant %d out of range (pool size %d)", st.at, d.constStr, len(p.StringsPool))
-		}
-		if d.varInt >= info.varIntsLen {
-			info.varIntsLen = d.varInt + 1
-		}
-		if d.varStr >= info.varStrsLen {
-			info.varStrsLen = d.varStr + 1
-		}
-
-		// deltas are unsigned and relative to the following instruction, so a
-		// backward jump cannot be encoded; the hazard is landing on an ext word
-		if t := st.target(); t >= 0 && t < n && !boundary[t] {
-			return programInfo{}, fmt.Errorf("at instruction %d: jump to %d lands inside an instruction", st.at, t)
-		}
 	}
 
-	if err := checkPaths(steps); err != nil {
-		return programInfo{}, err
+	if d.constInt >= len(p.IntsPool) {
+		return fmt.Errorf("at instruction %d: int constant %d out of range (pool size %d)", st.at, d.constInt, len(p.IntsPool))
+	}
+	if d.constStr >= len(p.StringsPool) {
+		return fmt.Errorf("at instruction %d: string constant %d out of range (pool size %d)", st.at, d.constStr, len(p.StringsPool))
+	}
+	if d.varInt >= info.varIntsLen {
+		info.varIntsLen = d.varInt + 1
+	}
+	if d.varStr >= info.varStrsLen {
+		info.varStrsLen = d.varStr + 1
 	}
 
-	return info, nil
+	return nil
 }
 
 // step is one decoded instruction, tagged with where it sits in the stream.
@@ -299,71 +337,69 @@ func (st step) checkMarks(depth int, exits bool) error {
 	return nil
 }
 
-// checkPaths verifies definite assignment and mark balance in one pass.
-// All jumps are forward, so by the time we reach a target we have seen
-// every incoming jump. A register must be assigned on every reachable
-// path and all paths must agree on the number of open marks.
-func checkPaths(steps []step) error {
-	type snapshot struct {
-		assigned assignedSet
-		marks    markJoin
-	}
-	pending := make(map[int]*snapshot)
-	var in assignedSet
-	depth := 0
-	// Preserve the priority of assignment errors over all mark errors.
-	var markErr error
-	// After an unconditional jump, only a pending target can resume the path.
-	live := true
-	for k, st := range steps {
-		if saved := pending[st.at]; saved != nil {
-			if live {
-				in.intersect(&saved.assigned)
-				saved.marks.merge(depth)
-			} else {
-				in = saved.assigned
-				live = true
-			}
-			if markErr == nil {
-				markErr = saved.marks.check(st.at)
-			}
-			depth = saved.marks.first
-			delete(pending, st.at)
-		}
-		if !live {
-			continue
-		}
-		for _, r := range st.d.reads {
-			if !in.contains(r) {
-				return fmt.Errorf("at instruction %d: %s read before being assigned on all paths", st.at, r)
-			}
-		}
-		for _, r := range st.d.writes {
-			in.add(r)
-		}
+// Even unreachable jumps must land on instruction boundaries. Remember
+// the earliest source for diagnostics, but merge only reachable paths.
+type jumpTarget struct {
+	from  int
+	saved *snapshot
+}
 
-		live = !st.d.noFallThrough
-		target := st.target()
-		jumpExits := target > steps[len(steps)-1].at
-		depth += st.d.markDelta
-		if markErr == nil {
-			fallsOffEnd := live && k == len(steps)-1
-			markErr = st.checkMarks(depth, jumpExits || fallsOffEnd)
+func (j *jumpTarget) merge(path *pathState) {
+	if j.saved == nil {
+		j.saved = &snapshot{
+			assigned: path.in,
+			marks:    markJoin{first: path.depth, other: path.depth},
 		}
-		if target < 0 || jumpExits {
-			continue
-		}
-		if saved := pending[target]; saved != nil {
-			saved.assigned.intersect(&in)
-			saved.marks.merge(depth)
+		return
+	}
+	j.saved.assigned.intersect(&path.in)
+	j.saved.marks.merge(path.depth)
+}
+
+type snapshot struct {
+	assigned assignedSet
+	marks    markJoin
+}
+
+type pathState struct {
+	in      assignedSet
+	depth   int
+	live    bool
+	markErr error
+}
+
+// All jumps are forward. At this point all incoming jumps are known.
+// Join them with the fallthrough path before checking this instruction.
+func (s *pathState) advance(st *step, saved *snapshot, exits bool) error {
+	if saved != nil {
+		if s.live {
+			s.in.intersect(&saved.assigned)
+			saved.marks.merge(s.depth)
 		} else {
-			pending[target] = &snapshot{
-				assigned: in,
-				marks:    markJoin{first: depth, other: depth},
-			}
+			s.in = saved.assigned
+			s.live = true
+		}
+		if s.markErr == nil {
+			s.markErr = saved.marks.check(st.at)
+		}
+		s.depth = saved.marks.first
+	}
+	if !s.live {
+		return nil
+	}
+	for _, r := range st.d.reads {
+		if !s.in.contains(r) {
+			return fmt.Errorf("at instruction %d: %s read before being assigned on all paths", st.at, r)
 		}
 	}
-	return markErr
+	for _, r := range st.d.writes {
+		s.in.add(r)
+	}
+	s.depth += st.d.markDelta
+	if s.markErr == nil {
+		s.markErr = st.checkMarks(s.depth, exits)
+	}
+	return nil
 }
 
 // Each physical bank has byte-sized indices. Reserve four 64-bit words

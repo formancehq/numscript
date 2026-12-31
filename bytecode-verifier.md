@@ -109,18 +109,22 @@ bytecode is nearly always the compiler's own.
 
 ### Cost
 
-Along straight-line code the verifier updates one 136-byte assignment
-bitset and a mark depth in place. Each pending jump target holds a snapshot.
-Jumps to the same target intersect their bitsets and record the first pair
-of conflicting depths, if any. At the target the verifier includes any
-reachable fallthrough path and discards the snapshot.
+The verifier decodes and checks one instruction at a time. Along straight-line
+code it updates a 136-byte assignment bitset and a mark depth in place.
+For each pending jump target it records the earliest jump source, including
+jumps in unreachable code. Only reachable jumps contribute a snapshot of the
+assigned registers and mark depth.
 
-The verifier reports mark errors in instruction order. It retains the first
-one until the scan finishes because assignment errors take priority.
+All jumps are forward. When the verifier decodes a two-word instruction, it
+already knows every jump to the extension word and can reject those jumps.
+At a valid target it merges the saved state with any reachable fallthrough
+path and discards the entry. The amount of live state depends on the number
+of distinct pending targets.
 
-The number of live snapshots depends on how many distinct jump targets are
-pending at once. The decoded instructions and instruction boundary table
-still take linear space in the size of the program.
+Decode errors take priority. Next come operand bounds and invalid jumps in
+source order, then assignment errors, then mark errors. The verifier keeps
+decoding after a bounds error because an earlier jump can land inside a
+later instruction.
 
 ## What keeps it honest
 
