@@ -17,11 +17,6 @@ type (
 		compileError()
 	}
 
-	UnboundVar struct {
-		parser.Range
-		Var string
-	}
-
 	TypeError struct {
 		parser.Range
 		Kind typecheck.ErrorKind
@@ -57,15 +52,6 @@ type (
 		parser.Range
 	}
 
-	// InvalidScopedAccountPosition is reported when scoped() is reached from a
-	// position that only wants a plain string/generic value (e.g. account
-	// interpolation, or any other non-account context) — a defensive check that
-	// should be unreachable given the compiler's other call sites already route
-	// account-typed expressions through compileAccountExpr.
-	InvalidScopedAccountPosition struct {
-		parser.Range
-	}
-
 	// FeatureNotImplemented is returned (never panicked) when the compiler meets a
 	// construct it does not support yet — e.g. colors or scoped accounts — so the
 	// host gets an error instead of a crash.
@@ -95,17 +81,11 @@ type (
 		Feature string
 	}
 
-	// UnsupportedNode is the compiler's defensive backstop for a switch over an
-	// AST node, operator, or builtin name that's meant to be exhaustive (every
-	// case the parser/typecheck can currently produce is handled) but isn't
-	// enforced as such by the Go compiler — e.g. a switch on a string-typed
-	// operator, or a fixed set of builtin names. Reaching it means the compiler
-	// has drifted out of sync with the parser or typecheck, not something a
-	// script can trigger, so the message carries a debug dump rather than
-	// user-actionable text.
-	UnsupportedNode struct {
+	// InternalError is a defect in the compiler: a state that no script should
+	// be able to reach. Hosts must not report it as a problem with the script.
+	InternalError struct {
 		parser.Range
-		Node any
+		Err error
 	}
 
 	// CapacityExceeded is reported when the program needs more of a bytecode
@@ -119,35 +99,37 @@ type (
 	}
 )
 
-// capacityError lifts the assembler's capacity error into CapacityExceeded;
-// any other error is returned unchanged.
-func capacityError(err error) error {
-	if errors.Is(err, ir.ErrRegisterBankOverflow) || errors.Is(err, ir.ErrJumpOverflow) || errors.Is(err, ir.ErrConstantPoolOverflow) {
+// fromIRError classifies an error from ir.Typecheck or ir.Assemble. The IR is
+// generated, so anything other than a capacity bound is a compiler defect.
+func fromIRError(err error) CompilerError {
+	var capacity ir.CapacityError
+	if errors.As(err, &capacity) {
 		return CapacityExceeded{Err: err}
 	}
-	return err
+	return InternalError{Err: err}
 }
 
-func (UnboundVar) compileError()                     {}
+// newUnsupportedNodeError reports an AST node, operator or builtin name missing from a
+// switch that is meant to be exhaustive.
+func newUnsupportedNodeError(rng parser.Range, node any) InternalError {
+	return InternalError{Range: rng, Err: fmt.Errorf("unsupported node %#v", node)}
+}
+
 func (TypeError) compileError()                      {}
 func (InvalidUncappedSource) compileError()          {}
 func (DuplicateRemaining) compileError()             {}
 func (InvalidMetaPosition) compileError()            {}
 func (CannotCastToString) compileError()             {}
 func (CannotStoreScopedAccountInMeta) compileError() {}
-func (InvalidScopedAccountPosition) compileError()   {}
 func (FeatureNotImplemented) compileError()          {}
 func (ExperimentalFeature) compileError()            {}
 func (DeniedFeature) compileError()                  {}
 func (InvalidFeature) compileError()                 {}
-func (UnsupportedNode) compileError()                {}
+func (InternalError) compileError()                  {}
 func (CapacityExceeded) compileError()               {}
 
 func (e FeatureNotImplemented) Error() string {
 	return "internal error: feature not implemented: " + e.Feature
-}
-func (e UnboundVar) Error() string {
-	return fmt.Sprintf("the variable '$%s' was not declared", e.Var)
 }
 func (InvalidUncappedSource) Error() string {
 	return "cannot take all balance of an unbounded source"
@@ -165,9 +147,6 @@ func (e CannotCastToString) Error() string {
 func (CannotStoreScopedAccountInMeta) Error() string {
 	return "cannot store a scoped account as a metadata value"
 }
-func (InvalidScopedAccountPosition) Error() string {
-	return "a scoped account cannot be used here"
-}
 func (e ExperimentalFeature) Error() string {
 	return fmt.Sprintf("this feature is experimental. You need the '%s' feature flag to enable it", e.FlagName)
 }
@@ -177,26 +156,23 @@ func (e DeniedFeature) Error() string {
 func (e InvalidFeature) Error() string {
 	return fmt.Sprintf("Invalid feature: %s", e.Feature)
 }
-func (e UnsupportedNode) Error() string {
-	return fmt.Sprintf("internal error: unsupported node %#v", e.Node)
-}
+func (e InternalError) Error() string { return "internal error: " + e.Err.Error() }
+func (e InternalError) Unwrap() error { return e.Err }
 
 func (e CapacityExceeded) Error() string { return e.Err.Error() }
 func (e CapacityExceeded) Unwrap() error { return e.Err }
 
 var (
-	_ CompilerError = (*UnboundVar)(nil)
 	_ CompilerError = (*TypeError)(nil)
 	_ CompilerError = (*InvalidUncappedSource)(nil)
 	_ CompilerError = (*DuplicateRemaining)(nil)
 	_ CompilerError = (*InvalidMetaPosition)(nil)
 	_ CompilerError = (*CannotCastToString)(nil)
 	_ CompilerError = (*CannotStoreScopedAccountInMeta)(nil)
-	_ CompilerError = (*InvalidScopedAccountPosition)(nil)
 	_ CompilerError = (*FeatureNotImplemented)(nil)
 	_ CompilerError = (*ExperimentalFeature)(nil)
 	_ CompilerError = (*DeniedFeature)(nil)
 	_ CompilerError = (*InvalidFeature)(nil)
-	_ CompilerError = (*UnsupportedNode)(nil)
+	_ CompilerError = (*InternalError)(nil)
 	_ CompilerError = (*CapacityExceeded)(nil)
 )

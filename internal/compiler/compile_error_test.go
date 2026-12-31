@@ -5,9 +5,11 @@ package compiler
 // stringifies the error and would lose the type.
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/formancehq/numscript/internal/flags"
+	"github.com/formancehq/numscript/internal/ir"
 	"github.com/formancehq/numscript/internal/parser"
 	"github.com/formancehq/numscript/internal/typecheck"
 	"github.com/stretchr/testify/require"
@@ -201,7 +203,7 @@ func TestCompilerErrorMessages(t *testing.T) {
 		err  CompilerError
 		msg  string
 	}{
-		{"UnboundVar", UnboundVar{Var: "x"}, "the variable '$x' was not declared"},
+		{"InternalError", InternalError{Err: errors.New("oops")}, "internal error: oops"},
 		{"TypeError", TypeError{Kind: typecheck.UnboundVariable{Name: "x"}}, "The variable '$x' was not declared"},
 		{"InvalidUncappedSource", InvalidUncappedSource{}, "cannot take all balance of an unbounded source"},
 		{"DuplicateRemaining", DuplicateRemaining{}, "only one 'remaining' clause is allowed in an allotment expression"},
@@ -219,4 +221,18 @@ func TestCompilerErrorMessages(t *testing.T) {
 			require.Contains(t, err.Error(), tc.msg)
 		})
 	}
+}
+
+// The compiler generates the IR, so an IR error that isn't a capacity bound is
+// a compiler defect and must not look like a problem with the script.
+func TestInvalidIRIsAnInternalError(t *testing.T) {
+	_, assembleErr := ir.Assemble([]ir.Instr{
+		ir.LabelMarker{Label: "l"},
+		ir.LabelMarker{Label: "l"},
+	})
+	require.Error(t, assembleErr)
+
+	err := fromIRError(assembleErr)
+	require.IsType(t, InternalError{}, err)
+	require.ErrorIs(t, err, assembleErr)
 }

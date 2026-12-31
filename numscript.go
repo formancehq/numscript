@@ -199,8 +199,9 @@ type (
 // public contract: only ever added to, never renamed or removed. The Compiler
 // prefix keeps them apart from the interpreter's error types of the same name.
 //
-// CompilerError is implemented by every error Compile reports about the
-// script itself; the others in this block are caused by the script.
+// CompilerError is implemented by every error compilation itself reports,
+// CompilerInternalError included; the others in this block are caused by the
+// script.
 type (
 	CompilerError                          = compiler.CompilerError
 	CompilerTypeError                      = compiler.TypeError
@@ -224,13 +225,11 @@ type CompilerCapacityExceeded = compiler.CapacityExceeded
 // support yet; the interpreter may still run the script.
 type CompilerFeatureNotImplemented = compiler.FeatureNotImplemented
 
-// Compiler errors reporting defects in numscript itself, never caused by the
-// script. Their fields are diagnostic only and not part of the contract.
-type (
-	CompilerUnboundVar                   = compiler.UnboundVar
-	CompilerInvalidScopedAccountPosition = compiler.InvalidScopedAccountPosition
-	CompilerUnsupportedNode              = compiler.UnsupportedNode
-)
+// CompilerInternalError reports a defect in numscript itself, never caused by
+// the script. It is a CompilerError too, so check for it before treating a
+// CompilerError as a problem with the script. Err is diagnostic only and not
+// part of the contract.
+type CompilerInternalError = compiler.InternalError
 
 // Errors returned by VarsEncoder.Encode, caused by the vars. Cause is the
 // parser's error, diagnostic only.
