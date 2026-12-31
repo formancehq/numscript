@@ -3,8 +3,10 @@ package numscript_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math/big"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 	"weak"
@@ -788,4 +790,34 @@ func TestExecVmReleasesStore(t *testing.T) {
 			runtime.KeepAlive(machine)
 		})
 	}
+}
+
+func TestCompileMoreInputsThanRegisters(t *testing.T) {
+	const n = 300
+	var script strings.Builder
+	inputs := numscript.VariablesMap{}
+	script.WriteString("vars {\n")
+	for i := range n {
+		fmt.Fprintf(&script, "  account $a%d\n  number $n%d\n", i, i)
+		inputs[fmt.Sprintf("a%d", i)] = fmt.Sprintf("client:%d", i)
+		inputs[fmt.Sprintf("n%d", i)] = fmt.Sprint(i + 1)
+	}
+	script.WriteString("}\n")
+	for i := range n {
+		fmt.Fprintf(&script, "send [USD $n%d] ( source = @world destination = $a%d )\n", i, i)
+	}
+
+	parsed := numscript.Parse(script.String())
+	encoder, program, err := parsed.Compile()
+	require.NoError(t, err)
+	vars, err := encoder.Encode(inputs)
+	require.NoError(t, err)
+	_, err = numscript.VerifyCompiledProgramWithVars(program, &vars)
+	require.NoError(t, err)
+
+	got, err := numscript.ExecVm(t.Context(), numscript.NewVm(program), &vars, vmTestStore{})
+	require.NoError(t, err)
+	want, runErr := parsed.Run(t.Context(), inputs, numscript.StaticStore{})
+	require.NoError(t, runErr)
+	require.Equal(t, want, got)
 }

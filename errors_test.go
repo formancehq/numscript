@@ -571,6 +571,15 @@ func varsHeader(typ, prefix string) func(n int) string {
 	}
 }
 
+// Metadata reads capture a value at a point in time. Unlike external
+// inputs, the assembler cannot reload them to relieve register pressure.
+func metaHeader(typ, prefix string) func(int) string {
+	return func(n int) string {
+		declaration := "  " + typ + " $" + prefix + "%[1]d = meta(@config, \"key%[1]d\")\n"
+		return "vars {\n" + repeatScript(nil, declaration, n) + "}\n"
+	}
+}
+
 // Hosts report which bytecode capacity bound a script exceeded, so each bound
 // must surface as a classifiable CompilerError. under is the largest tested
 // size that still compiles, pinning the bound itself.
@@ -585,16 +594,16 @@ func TestCompilerCapacityErrorsAreClassifiable(t *testing.T) {
 		{
 			name: "string register bank",
 			script: func(n int) string {
-				return repeatScript(varsHeader("account", "a"), "send [USD 1] ( source = $a%d destination = @out )\n", n)
+				return repeatScript(metaHeader("account", "a"), "send [USD 1] ( source = $a%d destination = @out )\n", n)
 			},
-			under:    253,
-			over:     254,
+			under:    252,
+			over:     253,
 			sentinel: ir.ErrRegisterBankOverflow,
 		},
 		{
 			name: "int register bank",
 			script: func(n int) string {
-				return repeatScript(varsHeader("number", "n"), "send [USD $n%d] ( source = @world destination = @out )\n", n)
+				return repeatScript(metaHeader("number", "n"), "send [USD $n%d] ( source = @world destination = @out )\n", n)
 			},
 			under:    252,
 			over:     253,
