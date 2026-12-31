@@ -1,7 +1,6 @@
 package ir
 
 import (
-	"errors"
 	"fmt"
 	"math"
 	"math/big"
@@ -12,20 +11,32 @@ import (
 
 const maxReg = 0xFF
 
-// ErrRegisterBankOverflow is the assembler refusing a program that needs more
-// than maxReg simultaneously-live registers in one bank — the instruction
-// encoding's one-byte operand limit. It is a capacity bound of the compiled
-// engine, not a semantic rejection of the script.
-var ErrRegisterBankOverflow = errors.New("register bank overflow")
+// CapacityError is a capacity bound of the bytecode encoding that a script
+// exceeded. It is not a semantic rejection of the script, nor a defect in the
+// IR. The compiler tells the two apart by this type, so every bound must be
+// declared with it.
+type CapacityError string
 
-// ErrJumpOverflow is the assembler refusing a jump whose forward offset does
-// not fit the encoding's uint16 operand. Like ErrRegisterBankOverflow, a
-// capacity bound of the compiled engine, not a semantic rejection of the script.
-var ErrJumpOverflow = errors.New("jump overflow")
+func (e CapacityError) Error() string { return string(e) }
 
-// ErrConstantPoolOverflow is the assembler refusing a program with more
-// distinct constants in one pool than a uint16 pool index can address.
-var ErrConstantPoolOverflow = errors.New("constant pool overflow")
+const (
+	// ErrRegisterBankOverflow is the assembler refusing a program that needs
+	// more than maxReg simultaneously-live registers in one bank — the
+	// instruction encoding's one-byte operand limit.
+	ErrRegisterBankOverflow CapacityError = "register bank overflow"
+
+	// ErrJumpOverflow is the assembler refusing a jump whose forward offset does
+	// not fit the encoding's uint16 operand.
+	ErrJumpOverflow CapacityError = "jump overflow"
+
+	// ErrConstantPoolOverflow is the assembler refusing a program with more
+	// distinct constants in one pool than a uint16 pool index can address.
+	ErrConstantPoolOverflow CapacityError = "constant pool overflow"
+
+	// ErrVariablePoolOverflow reports a variable index that cannot be encoded in
+	// the two-byte operand of a load instruction.
+	ErrVariablePoolOverflow CapacityError = "variable pool overflow"
+)
 
 // regPool assigns each virtual Reg a physical bank index (0..maxReg-1),
 // reusing an index once its Reg's last reference has been processed.
@@ -1043,7 +1054,10 @@ func (VarStr) assembleLoad(a *assembler, dest Reg, index uint16) error {
 }
 
 func (i LoadVar) assemble(a *assembler) error {
-	return i.Typ.assembleLoad(a, i.Dest, i.Index)
+	if i.Index < 0 || i.Index > math.MaxUint16 {
+		return fmt.Errorf("%w: %s index %d outside 0..%d", ErrVariablePoolOverflow, i.Typ, i.Index, math.MaxUint16)
+	}
+	return i.Typ.assembleLoad(a, i.Dest, uint16(i.Index))
 }
 
 func (i LabelMarker) assemble(a *assembler) error {

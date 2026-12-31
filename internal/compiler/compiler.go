@@ -1,6 +1,8 @@
 package compiler
 
 import (
+	"errors"
+	"fmt"
 	"maps"
 	"math/big"
 	"slices"
@@ -38,12 +40,12 @@ func CompileWithDeniedFeatures(program parser.Program, featureFlags, deniedFeatu
 	}
 
 	if err := ir.Typecheck(compiled.instructions); err != nil {
-		return VarsEncoder{}, vm.Program{}, err
+		return VarsEncoder{}, vm.Program{}, fromIRError(err)
 	}
 
 	prog, err := ir.Assemble(compiled.instructions)
 	if err != nil {
-		return VarsEncoder{}, vm.Program{}, capacityError(err)
+		return VarsEncoder{}, vm.Program{}, fromIRError(err)
 	}
 
 	return compiled.varsEncoder, prog, nil
@@ -113,7 +115,7 @@ func (st *state) compileAllot(amount ir.Reg, allotments []parser.AllotmentValue)
 			}
 			remainingIdx = i
 		default:
-			return nil, UnsupportedNode{Node: al}
+			return nil, newUnsupportedNodeError(parser.Range{}, al)
 		}
 	}
 
@@ -335,7 +337,7 @@ func (st *state) compileExpr(expr parser.ValueExpr) (ir.Reg, CompilerError) {
 	case *parser.Variable:
 		v, ok := st.vars[expr.Name]
 		if !ok {
-			return 0, UnboundVar{Range: expr.Range, Var: expr.Name}
+			return 0, InternalError{Range: expr.Range, Err: fmt.Errorf("unbound variable $%s", expr.Name)}
 		}
 		return v.Reg, nil
 
@@ -379,7 +381,7 @@ func (st *state) compileExpr(expr parser.ValueExpr) (ir.Reg, CompilerError) {
 			})
 
 		default:
-			return 0, UnsupportedNode{Range: expr.Range, Node: expr.Operator}
+			return 0, newUnsupportedNodeError(expr.Range, expr.Operator)
 		}
 
 	case *parser.Prefix:
@@ -394,14 +396,14 @@ func (st *state) compileExpr(expr parser.ValueExpr) (ir.Reg, CompilerError) {
 			})
 
 		default:
-			return 0, UnsupportedNode{Range: expr.Range, Node: expr.Operator}
+			return 0, newUnsupportedNodeError(expr.Range, expr.Operator)
 		}
 
 	case *parser.FnCall:
 		return st.compileFnCall(expr)
 
 	default:
-		return 0, UnsupportedNode{Range: expr.GetRange(), Node: expr}
+		return 0, newUnsupportedNodeError(expr.GetRange(), expr)
 	}
 }
 
@@ -429,10 +431,10 @@ func (st *state) compileFnCall(expr *parser.FnCall) (ir.Reg, CompilerError) {
 	// compileAccountExpr — every real call site is routed through the latter, so
 	// this is a defensive backstop, not an expected path.
 	case builtins.Scoped:
-		return 0, InvalidScopedAccountPosition{Range: expr.Range}
+		return 0, InternalError{Range: expr.Range, Err: errors.New("scoped account compiled as a plain value")}
 
 	default:
-		return 0, UnsupportedNode{Range: expr.Range, Node: expr.Caller.Name}
+		return 0, newUnsupportedNodeError(expr.Range, expr.Caller.Name)
 	}
 }
 
@@ -455,7 +457,7 @@ func (st *state) compileMonetaryExpr(expr parser.ValueExpr) (monetaryValue, Comp
 	case *parser.Variable:
 		v, ok := st.vars[expr.Name]
 		if !ok {
-			return monetaryValue{}, UnboundVar{Range: expr.Range, Var: expr.Name}
+			return monetaryValue{}, InternalError{Range: expr.Range, Err: fmt.Errorf("unbound variable $%s", expr.Name)}
 		}
 		if v.Mon == nil {
 			panic("compileMonetaryExpr: $" + expr.Name + " is not a monetary")
@@ -480,7 +482,7 @@ func (st *state) compileMonetaryExpr(expr parser.ValueExpr) (monetaryValue, Comp
 		case parser.InfixOperatorMinus:
 			op = ir.OpSubInt{}
 		default:
-			return monetaryValue{}, UnsupportedNode{Range: expr.Range, Node: expr.Operator}
+			return monetaryValue{}, newUnsupportedNodeError(expr.Range, expr.Operator)
 		}
 		amount := st.PushWithDest(func(dest ir.Reg) ir.Instr {
 			return ir.BinaryOp{Op: op, Left: left.Amount, Right: right.Amount, Dest: dest}
@@ -490,7 +492,7 @@ func (st *state) compileMonetaryExpr(expr parser.ValueExpr) (monetaryValue, Comp
 
 	case *parser.Prefix:
 		if expr.Operator != parser.PrefixOperatorMinus {
-			return monetaryValue{}, UnsupportedNode{Range: expr.Range, Node: expr.Operator}
+			return monetaryValue{}, newUnsupportedNodeError(expr.Range, expr.Operator)
 		}
 		arg, err := st.compileMonetaryExpr(expr.Expr)
 		if err != nil {
@@ -505,7 +507,7 @@ func (st *state) compileMonetaryExpr(expr parser.ValueExpr) (monetaryValue, Comp
 		return st.compileMonetaryFnCall(expr)
 
 	default:
-		return monetaryValue{}, UnsupportedNode{Range: expr.GetRange(), Node: expr}
+		return monetaryValue{}, newUnsupportedNodeError(expr.GetRange(), expr)
 	}
 }
 
@@ -556,7 +558,7 @@ func (st *state) compileMonetaryFnCall(expr *parser.FnCall) (monetaryValue, Comp
 		return monetaryValue{}, InvalidMetaPosition{Range: expr.Range}
 
 	default:
-		return monetaryValue{}, UnsupportedNode{Range: expr.Range, Node: expr.Caller.Name}
+		return monetaryValue{}, newUnsupportedNodeError(expr.Range, expr.Caller.Name)
 	}
 }
 
@@ -568,7 +570,7 @@ func (st *state) compileAccountExpr(expr parser.ValueExpr) (accountValue, Compil
 	case *parser.Variable:
 		v, ok := st.vars[expr.Name]
 		if !ok {
-			return accountValue{}, UnboundVar{Range: expr.Range, Var: expr.Name}
+			return accountValue{}, InternalError{Range: expr.Range, Err: fmt.Errorf("unbound variable $%s", expr.Name)}
 		}
 		if v.Acc != nil {
 			return *v.Acc, nil
@@ -967,7 +969,7 @@ func (st *state) compileSource(
 		return 0, FeatureNotImplemented{Range: src.GetRange(), Feature: "scaling"}
 
 	default:
-		return 0, UnsupportedNode{Range: src.GetRange(), Node: src}
+		return 0, newUnsupportedNodeError(src.GetRange(), src)
 	}
 }
 
@@ -1116,7 +1118,7 @@ func (st *state) compileDestination(
 		return nil
 
 	default:
-		return UnsupportedNode{Range: dest.GetRange(), Node: dest}
+		return newUnsupportedNodeError(dest.GetRange(), dest)
 	}
 
 	return nil
@@ -1143,7 +1145,7 @@ func (st *state) compileKeptOrDestination(
 		return nil
 
 	default:
-		return UnsupportedNode{Node: keptOrDest}
+		return newUnsupportedNodeError(parser.Range{}, keptOrDest)
 	}
 }
 
@@ -1177,7 +1179,7 @@ func (st *state) compileSentValue(
 		return st.compileSource(nil, source)
 
 	default:
-		return 0, UnsupportedNode{Range: sentValue.GetRange(), Node: sentValue}
+		return 0, newUnsupportedNodeError(sentValue.GetRange(), sentValue)
 	}
 
 }
@@ -1216,7 +1218,7 @@ func (st *state) compileStatements(stmt parser.Statement) CompilerError {
 			}
 			assetReg = r
 		default:
-			return UnsupportedNode{Range: stmt.SentValue.GetRange(), Node: stmt.SentValue}
+			return newUnsupportedNodeError(stmt.SentValue.GetRange(), stmt.SentValue)
 		}
 
 		acc, err := st.compileAccountExpr(stmt.Account)
@@ -1256,11 +1258,11 @@ func (st *state) compileStatements(stmt parser.Statement) CompilerError {
 			return nil
 
 		default:
-			return UnsupportedNode{Range: stmt.Range, Node: stmt.Caller.Name}
+			return newUnsupportedNodeError(stmt.Range, stmt.Caller.Name)
 		}
 
 	default:
-		return UnsupportedNode{Range: stmt.GetRange(), Node: stmt}
+		return newUnsupportedNodeError(stmt.GetRange(), stmt)
 	}
 }
 
@@ -1476,7 +1478,7 @@ func (st *state) compileMetaVar(decl parser.VarDeclaration, fnCall *parser.FnCal
 	case typecheck.TypePortion:
 		typ = ir.MetaPortion{}
 	default:
-		return UnsupportedNode{Range: decl.Type.Range, Node: decl.Type.Name}
+		return newUnsupportedNodeError(decl.Type.Range, decl.Type.Name)
 	}
 
 	st.vars[decl.Name.Name] = scalarValue(st.PushWithDest(func(dest ir.Reg) ir.Instr {
@@ -1511,14 +1513,14 @@ func (st *state) compileExternalVar(decl parser.VarDeclaration) CompilerError {
 		st.vars[name] = monValue(monetaryValue{Asset: asset, Amount: amount})
 
 	default:
-		return UnsupportedNode{Range: decl.Type.Range, Node: decl.Type.Name}
+		return newUnsupportedNodeError(decl.Type.Range, decl.Type.Name)
 	}
 
 	return nil
 }
 
 func (st *state) loadIntVar() ir.Reg {
-	index := uint16(st.nextIntVar)
+	index := st.nextIntVar
 	st.nextIntVar++
 	return st.PushWithDest(func(dest ir.Reg) ir.Instr {
 		return ir.LoadVar{Dest: dest, Typ: ir.VarInt{}, Index: index}
@@ -1526,7 +1528,7 @@ func (st *state) loadIntVar() ir.Reg {
 }
 
 func (st *state) loadStrVar() ir.Reg {
-	index := uint16(st.nextStrVar)
+	index := st.nextStrVar
 	st.nextStrVar++
 	return st.PushWithDest(func(dest ir.Reg) ir.Instr {
 		return ir.LoadVar{Dest: dest, Typ: ir.VarStr{}, Index: index}

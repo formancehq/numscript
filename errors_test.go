@@ -612,6 +612,26 @@ func TestCompilerCapacityErrorsAreClassifiable(t *testing.T) {
 			over:     3450,
 			sentinel: ir.ErrJumpOverflow,
 		},
+		// Read only the final input so the register bank doesn't fill first.
+		// At index 65536 an unchecked uint16 conversion would read $v0.
+		{
+			name: "string variable pool",
+			script: func(n int) string {
+				return varsHeader("string", "v")(n) + fmt.Sprintf(`set_tx_meta("last", $v%d)`, n-1)
+			},
+			under:    65536,
+			over:     65537,
+			sentinel: ir.ErrVariablePoolOverflow,
+		},
+		{
+			name: "int variable pool",
+			script: func(n int) string {
+				return varsHeader("number", "v")(n) + fmt.Sprintf(`set_tx_meta("last", $v%d)`, n-1)
+			},
+			under:    65536,
+			over:     65537,
+			sentinel: ir.ErrVariablePoolOverflow,
+		},
 		{
 			name: "string constant pool",
 			script: func(n int) string {
